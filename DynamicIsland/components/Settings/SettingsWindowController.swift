@@ -22,11 +22,9 @@
 
 import AppKit
 import SwiftUI
-import Sparkle
 
 class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
-    private var updaterController: SPUStandardUpdaterController?
     /// Whether the SwiftUI settings content has been created. It is built on
     /// first show: a hidden NSHostingView still updates its whole Form every
     /// time the state it observes changes -- on every notch open and close --
@@ -50,16 +48,9 @@ class SettingsWindowController: NSWindowController {
         fatalError("init(coder:) has not been implemented")
     }
     
-    func setUpdaterController(_ controller: SPUStandardUpdaterController) {
-        self.updaterController = controller
-        // Recreate the content view with the proper updater controller
-        setupWindow()
-    }
-
     private func installContent() {
         guard let window = window else { return }
-        let settingsView = SettingsView(updaterController: updaterController)
-        let hostingView = NSHostingView(rootView: settingsView)
+        let hostingView = NSHostingView(rootView: SettingsView())
         window.contentView = hostingView
         hasContent = true
     }

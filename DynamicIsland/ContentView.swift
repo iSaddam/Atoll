@@ -27,7 +27,6 @@ import Foundation
 import KeyboardShortcuts
 import SwiftUI
 import SwiftUIIntrospect
-import AtollExtensionKit
 #if canImport(AppKit)
 import AppKit
 #elseif canImport(UIKit)
@@ -44,13 +43,8 @@ struct ContentView: View {
 
     @ObservedObject var coordinator = DynamicIslandViewCoordinator.shared
     @ObservedObject var musicManager = MusicManager.shared
-    @ObservedObject var timerManager = TimerManager.shared
     @ObservedObject var reminderManager = ReminderLiveActivityManager.shared
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
-    // Not observed: StatsManager publishes every second while monitoring, which
-    // re-evaluated this whole body each tick. ContentView only calls
-    // updateMonitoringState(...); the stats views observe it themselves.
-    let statsManager = StatsManager.shared
     @ObservedObject var recordingManager = ScreenRecordingManager.shared
     @ObservedObject var privacyManager = PrivacyIndicatorManager.shared
     @ObservedObject var doNotDisturbManager = DoNotDisturbManager.shared
@@ -69,30 +63,12 @@ struct ContentView: View {
     /// Whether the closed activity can gather its wings on one side.
     @State private var closedWingsGatherable = false
     @ObservedObject var capsLockManager = CapsLockManager.shared
-    @ObservedObject var extensionLiveActivityManager = ExtensionLiveActivityManager.shared
-    @ObservedObject var extensionNotchExperienceManager = ExtensionNotchExperienceManager.shared
-    @ObservedObject var localSendService = LocalSendService.shared
     @State private var downloadManager = DownloadManager.shared
-    @ObservedObject var shelfState = ShelfStateViewModel.shared
     
     @Default(.tabBarPosition) var tabBarPosition
-    @Default(.enableStatsFeature) var enableStatsFeature
-    @Default(.showCpuGraph) var showCpuGraph
-    @Default(.showMemoryGraph) var showMemoryGraph
-    @Default(.showGpuGraph) var showGpuGraph
-    @Default(.showNetworkGraph) var showNetworkGraph
-    @Default(.showDiskGraph) var showDiskGraph
     @Default(.enableReminderLiveActivity) var enableReminderLiveActivity
-    @Default(.enableTimerFeature) var enableTimerFeature
-    @Default(.timerDisplayMode) var timerDisplayMode
     @Default(.enableHorizontalMusicGestures) var enableHorizontalMusicGestures
     @Default(.reminderPresentationStyle) var reminderPresentationStyle
-    @Default(.timerShowsCountdown) var timerShowsCountdown
-    @Default(.timerShowsProgress) var timerShowsProgress
-    @Default(.timerProgressStyle) var timerProgressStyle
-    @Default(.timerIconColorMode) var timerIconColorMode
-    @Default(.timerSolidColor) var timerSolidColor
-    @Default(.timerPresets) var timerPresets
     @Default(.showCapsLockLabel) var showCapsLockLabel
     @Default(.capsLockIndicatorTintMode) var capsLockTintMode
     @Default(.enableDoNotDisturbDetection) var enableDoNotDisturbDetection
@@ -102,12 +78,10 @@ struct ContentView: View {
     @Default(.recordingHoverStyle) var recordingHoverStyle
     @Default(.recordingControlMode) var recordingControlMode
     @Default(.enableCapsLockIndicator) var enableCapsLockIndicator
-    @Default(.enableExtensionLiveActivities) var enableExtensionLiveActivities
     @Default(.showStandardMediaControls) var showStandardMediaControls
     @Default(.externalDisplayStyle) var externalDisplayStyle
     @Default(.hideNonNotchUntilHover) var hideNonNotchUntilHover
     @Default(.openFullNotchFromHidden) var openFullNotchFromHidden
-    @Default(.terminalStickyMode) var terminalStickyMode
     
     // Battery settings reactivity
     @Default(.showPowerStatusNotifications) var showPowerStatusNotifications
@@ -141,7 +115,7 @@ struct ContentView: View {
         let inlineSneakPeekActive = vm.notchState == .closed
             && (
                 coordinator.expandingView.show
-                    && (coordinator.expandingView.type == .music || coordinator.expandingView.type == .timer)
+                    && coordinator.expandingView.type == .music
                     && Defaults[.sneakPeekStyles] == .inline
                 || airPodsListeningModeSneakActive
             )
@@ -195,7 +169,6 @@ struct ContentView: View {
             from: baseSize,
             view: coordinator.currentView,
             isNotchOpen: vm.notchState == .open,
-            statsSecondRowProgress: coordinator.statsSecondRowExpansion,
             closedNotchHeight: vm.effectiveClosedNotchHeight
         )
     }
@@ -206,7 +179,6 @@ struct ContentView: View {
     @State private var lastHapticTime: Date = Date()
     @State private var hoverClickMonitor: Any?
     @State private var hoverClickLocalMonitor: Any?
-    @State private var stickyTerminalClickMonitor: Any?
     @State private var hiddenEdgeHoverPollingTask: Task<Void, Never>?
     @State private var fullscreenPointerMonitor: Any?
     @State private var retainedHoverExitWatchdogTask: Task<Void, Never>?
@@ -445,19 +417,6 @@ struct ContentView: View {
         shouldHideUntilHover && !lockScreenManager.isLocked
     }
     
-    /// Whether the LocalSend live activity should be shown
-    private var localSendLiveActivityActive: Bool {
-        localSendService.isSending || 
-        localSendService.transferState == .completed ||
-        isLocalSendFailedOrRejected
-    }
-    
-    private var isLocalSendFailedOrRejected: Bool {
-        if case .failed = localSendService.transferState { return true }
-        if case .rejected = localSendService.transferState { return true }
-        return false
-    }
-
     /// Pill shape for Dynamic Island mode with animated corner radius transitions.
     private var currentPillShape: DynamicIslandPillShape {
         let radius: CGFloat
@@ -771,16 +730,6 @@ struct ContentView: View {
                 }
             })
             .onChange(of: vm.notchState) { _, newState in
-                // Update smart monitoring based on notch state
-                if enableStatsFeature {
-                    let currentViewString = coordinator.currentView == .stats ? "stats" : "other"
-                    statsManager.updateMonitoringState(
-                        notchIsOpen: newState == .open,
-                        currentView: currentViewString,
-                        source: vm
-                    )
-                }
-
                 // Reset hover state when notch state changes
                 if newState == .closed && isHovering {
                     withAnimation {
@@ -791,23 +740,10 @@ struct ContentView: View {
                     isHoveringClosedMusicWaveformControl = false
                 }
                 if newState == .closed {
-                    removeStickyTerminalClickMonitor()
                     stopRetainedHoverExitWatchdog()
-                } else {
-                    // Install the outside-click monitor for terminal opens that don't
-                    // change `currentView` (e.g. shortcut re-opening with the terminal
-                    // tab already selected, where the cursor never enters the notch).
-                    syncStickyTerminalOutsideClickMonitor()
                 }
             }
             .onChange(of: vm.isBatteryPopoverActive) { _, newPopoverState in
-                runAfter(0.1) {
-                    if !newPopoverState && !isHovering && vm.notchState == .open && !shouldPreventAutoClose() {
-                        vm.close()
-                    }
-                }
-            }
-            .onChange(of: vm.isStatsPopoverActive) { _, newPopoverState in
                 runAfter(0.1) {
                     if !newPopoverState && !isHovering && vm.notchState == .open && !shouldPreventAutoClose() {
                         vm.close()
@@ -822,13 +758,6 @@ struct ContentView: View {
                     }
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .sharingDidFinish)) { _ in
-                runAfter(0.1) {
-                    if vm.notchState == .open && !isHovering && !shouldPreventAutoClose() {
-                        vm.close()
-                    }
-                }
-            }
             .onChange(of: coordinator.sneakPeek.show) { _, sneakPeekShowing in
                 // When sneak peek finishes, check if user is still hovering and open notch if needed
                 if !sneakPeekShowing {
@@ -838,17 +767,6 @@ struct ContentView: View {
                         }
                     }
                 }
-            }
-            .onChange(of: coordinator.currentView) { _, newValue in
-                if enableStatsFeature {
-                    let currentViewString = newValue == .stats ? "stats" : "other"
-                    statsManager.updateMonitoringState(
-                        notchIsOpen: vm.notchState == .open,
-                        currentView: currentViewString,
-                        source: vm
-                    )
-                }
-                syncStickyTerminalOutsideClickMonitor()
             }
             .sensoryFeedback(.alignment, trigger: haptics)
             .contextMenu {
@@ -880,7 +798,6 @@ struct ContentView: View {
         .animation(nil, value: vm.notchState)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environmentObject(privacyManager)
-        .background(dragDetector)
         .environmentObject(vm)
         .environmentObject(webcamManager)
     }
@@ -908,9 +825,6 @@ struct ContentView: View {
                 // Deterministic teardown for borderless panels (`.onDisappear` is
                 // unreliable); the window-cleanup path calls this before closing.
                 vm.onViewTeardown = { performViewTeardown() }
-            }
-            .onChange(of: terminalStickyMode) { _, _ in
-                syncStickyTerminalOutsideClickMonitor()
             }
             .onChange(of: vm.notchState) { _, state in
                 if state == .open {
@@ -1200,15 +1114,11 @@ struct ContentView: View {
                           return !musicManager.isPlayerIdle && hasMusicMetadata
                       }()
                       let musicPairingEligible = closedMusicPairingEligible(hasActiveMusicSnapshot: hasActiveMusicSnapshot)
-                      let musicSecondary = resolveMusicSecondaryLiveActivity(isMusicPairingEligible: musicPairingEligible)
-                      let extensionSecondaryPayloadID = extensionSecondaryPayloadID(for: musicSecondary)
-                      let extensionStandalonePayload = resolvedExtensionStandalonePayload(excluding: extensionSecondaryPayloadID)
+                      let musicSecondary = resolveMusicSecondaryLiveActivity()
                       let activeSneakPeekStyle = resolvedSneakPeekStyle()
                       let expansionMatchesSecondary: Bool = {
                           guard let musicSecondary else { return false }
                           switch musicSecondary {
-                          case .timer:
-                              return currentScreenExpansionType == .timer
                           case .reminder:
                               return currentScreenExpansionType == .reminder
                           case .recording:
@@ -1216,10 +1126,6 @@ struct ContentView: View {
                           case .focus:
                               return currentScreenExpansionType == .doNotDisturb
                           case .capsLock:
-                              return false
-                          case .extensionPayload:
-                              return false
-                          case .shelf:
                               return false
                           }
                       }()
@@ -1246,7 +1152,7 @@ struct ContentView: View {
                             styleOverride: batteryModel.activeTemporaryHUDKind.map { resolvedBatteryNotificationStyle(for: $0) }
                         )
                         .id(batteryModel.activeTemporaryHUDToken)
-                      } else if isSneakPeekVisibleOnCurrentScreen && (Defaults[.inlineHUD] || isAirPodsListeningModeSneak) && (coordinator.sneakPeek.type != .music) && (coordinator.sneakPeek.type != .battery) && (coordinator.sneakPeek.type != .timer) && (coordinator.sneakPeek.type != .reminder) && !coordinator.sneakPeek.type.isExtensionPayload && ((coordinator.sneakPeek.type != .volume && coordinator.sneakPeek.type != .brightness && coordinator.sneakPeek.type != .backlight) || vm.notchState == .closed) {
+                      } else if isSneakPeekVisibleOnCurrentScreen && (Defaults[.inlineHUD] || isAirPodsListeningModeSneak) && (coordinator.sneakPeek.type != .music) && (coordinator.sneakPeek.type != .battery) && (coordinator.sneakPeek.type != .reminder) && ((coordinator.sneakPeek.type != .volume && coordinator.sneakPeek.type != .brightness && coordinator.sneakPeek.type != .backlight) || vm.notchState == .closed) {
                           InlineHUD(type: $coordinator.sneakPeek.type, value: $coordinator.sneakPeek.value, icon: $coordinator.sneakPeek.icon, hoverAnimation: $isHovering, gestureProgress: $gestureProgress)
                               .transition(
                                   coordinator.sneakPeek.type == .capsLock
@@ -1260,8 +1166,6 @@ struct ContentView: View {
                           MusicLiveActivity(secondary: musicSecondary)
                               .id("closed-music-live-activity")
                               .transition(closedLiveActivitySwapTransition)
-                      } else if (!isCurrentScreenExpansionVisible || currentScreenExpansionType == .timer) && vm.notchState == .closed && timerManager.isTimerActive && coordinator.timerLiveActivityEnabled && !vm.hideOnClosed {
-                          TimerLiveActivity()
                       } else if (!isCurrentScreenExpansionVisible || currentScreenExpansionType == .reminder) && vm.notchState == .closed && reminderManager.isActive && enableReminderLiveActivity && !vm.hideOnClosed {
                           ReminderLiveActivity()
                       } else if (!isCurrentScreenExpansionVisible || currentScreenExpansionType == .recording) && vm.notchState == .closed && recordingManager.isRecording && Defaults[.enableScreenRecordingDetection] && Defaults[.showRecordingIndicator] && !vm.hideOnClosed && !musicPairingEligible {
@@ -1269,27 +1173,10 @@ struct ContentView: View {
                       } else if (!isCurrentScreenExpansionVisible || currentScreenExpansionType == .download) && vm.notchState == .closed && downloadManager.isDownloading && Defaults[.enableDownloadListener] && !vm.hideOnClosed {
                           DownloadLiveActivity()
                               .transition(.blurReplace.animation(.interactiveSpring(dampingFraction: 1.2)))
-                      } else if !isCurrentScreenExpansionVisible && vm.notchState == .closed && localSendLiveActivityActive && !vm.hideOnClosed {
-                          LocalSendLiveActivity()
-                              .transition(.blurReplace.animation(.interactiveSpring(dampingFraction: 1.2)))
                       } else if (!isCurrentScreenExpansionVisible || currentScreenExpansionType == .doNotDisturb) && vm.notchState == .closed && Defaults[.enableDoNotDisturbDetection] && Defaults[.showDoNotDisturbIndicator] && (doNotDisturbManager.isDoNotDisturbActive || doNotDisturbManager.isFocusToastDismissing) && !vm.hideOnClosed && !lockScreenManager.isLocked {
                           DoNotDisturbLiveActivity()
                     } else if (!isCurrentScreenExpansionVisible || currentScreenExpansionType == .privacy) && vm.notchState == .closed && privacyManager.hasAnyIndicator && (Defaults[.enableCameraDetection] || Defaults[.enableMicrophoneDetection]) && !vm.hideOnClosed {
                         PrivacyLiveActivity()
-                      } else if let extensionPayload = extensionStandalonePayload {
-                          let layout = extensionStandaloneLayout(
-                              for: extensionPayload,
-                              notchHeight: vm.effectiveClosedNotchHeight,
-                              isHovering: isHovering
-                          )
-                          ExtensionLiveActivityStandaloneView(
-                              payload: extensionPayload,
-                              layout: layout,
-                              isHovering: isHovering
-                          )
-                      } else if !coordinator.expandingView.show && vm.notchState == .closed && !shelfState.isEmpty && !vm.hideOnClosed && !lockScreenManager.isLocked && !enableMinimalisticUI {
-                          ShelfInlineLiveActivity()
-                              .transition(.opacity.animation(.smooth(duration: 0.25)))
                       } else if !isCurrentScreenExpansionVisible && vm.notchState == .closed && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace] && !vm.hideOnClosed  {
                           DynamicIslandFaceAnimation().animation(.interactiveSpring, value: musicManager.isPlayerIdle)
                       } else if vm.notchState == .open {
@@ -1300,7 +1187,7 @@ struct ContentView: View {
                        }
                       
                       if isSneakPeekVisibleOnCurrentScreen {
-                          if (coordinator.sneakPeek.type != .music) && (coordinator.sneakPeek.type != .battery) && (coordinator.sneakPeek.type != .timer) && (coordinator.sneakPeek.type != .reminder) && (coordinator.sneakPeek.type != .capsLock) && !coordinator.sneakPeek.type.isExtensionPayload && !Defaults[.inlineHUD] && !isAirPodsListeningModeSneak && ((coordinator.sneakPeek.type != .volume && coordinator.sneakPeek.type != .brightness && coordinator.sneakPeek.type != .backlight) || vm.notchState == .closed) {
+                          if (coordinator.sneakPeek.type != .music) && (coordinator.sneakPeek.type != .battery) && (coordinator.sneakPeek.type != .reminder) && (coordinator.sneakPeek.type != .capsLock) && !Defaults[.inlineHUD] && !isAirPodsListeningModeSneak && ((coordinator.sneakPeek.type != .volume && coordinator.sneakPeek.type != .brightness && coordinator.sneakPeek.type != .backlight) || vm.notchState == .closed) {
                               SystemEventIndicatorModifier(eventType: $coordinator.sneakPeek.type, value: $coordinator.sneakPeek.value, icon: $coordinator.sneakPeek.icon, sendEventBack: { _ in
                                   //
                               })
@@ -1321,19 +1208,6 @@ struct ContentView: View {
                                   .padding(.bottom, 10)
                               }
                           }
-                          // Timer sneak peek
-                          else if coordinator.sneakPeek.type == .timer {
-                              if !vm.hideOnClosed && activeSneakPeekStyle == .standard {
-                                  HStack(alignment: .center) {
-                                      Image(systemName: "timer")
-                                      GeometryReader { geo in
-                                          MarqueeText(.constant(timerManager.timerName + " - " + timerManager.formattedRemainingTime()), textColor: timerManager.timerColor, minDuration: 1, frameWidth: geo.size.width)
-                                      }
-                                  }
-                                  .foregroundStyle(timerManager.timerColor)
-                                  .padding(.bottom, 10)
-                              }
-                          }
                           else if coordinator.sneakPeek.type == .reminder {
                               if !vm.hideOnClosed && activeSneakPeekStyle == .standard, let reminder = reminderManager.activeReminder {
                                   GeometryReader { geo in
@@ -1345,35 +1219,6 @@ struct ContentView: View {
                                           MarqueeText(
                                               .constant(reminderSneakPeekText(for: reminder, now: reminderManager.currentDate)),
                                               textColor: reminderColor(for: reminder, now: reminderManager.currentDate),
-                                              minDuration: 1,
-                                              frameWidth: max(0, geo.size.width - 14)
-                                          )
-                                      }
-                                  }
-                                  .padding(.bottom, 10)
-                              }
-                          }
-                          // Extension live activity sneak peek
-                          else if case let .extensionLiveActivity(bundleID, activityID) = coordinator.sneakPeek.type {
-                              if !vm.hideOnClosed && activeSneakPeekStyle == .standard {
-                                  let payload = extensionLiveActivityManager.payload(bundleIdentifier: bundleID, activityID: activityID)
-                                  let descriptor = payload?.descriptor
-                                  let accent = (descriptor?.accentColor.swiftUIColor ?? coordinator.sneakPeek.accentColor ?? .gray)
-                                      .ensureMinimumBrightness(factor: 0.7)
-                                  GeometryReader { geo in
-                                      HStack(spacing: 6) {
-                                          RoundedRectangle(cornerRadius: 2)
-                                              .fill(accent)
-                                              .frame(width: 8, height: 12)
-                                          MarqueeText(
-                                              .constant(
-                                                  extensionSneakPeekText(
-                                                      preferredTitle: coordinator.sneakPeek.title,
-                                                      preferredSubtitle: coordinator.sneakPeek.subtitle,
-                                                      descriptor: descriptor
-                                                  )
-                                              ),
-                                              textColor: accent,
                                               minDuration: 1,
                                               frameWidth: max(0, geo.size.width - 14)
                                           )
@@ -1427,28 +1272,10 @@ struct ContentView: View {
                               switch coordinator.currentView {
                                   case .home:
                                       NotchHomeView(albumArtNamespace: albumArtNamespace)
-                                  case .shelf:
-                                      NotchShelfView()
-                                  case .timer:
-                                      NotchTimerView()
-                                  case .stats:
-                                      NotchStatsView()
                                   case .llmUsage:
                                       NotchLLMUsageView()
                                   case .colorPicker:
                                       NotchColorPickerView()
-                                case .notes:
-                                    NotchNotesView()
-                                case .clipboard:
-                                    NotchClipboardView()
-                                case .terminal:
-                                    NotchTerminalView()
-                                case .extensionExperience:
-                                    if let payload = currentExtensionTabPayload() {
-                                        ExtensionNotchExperienceTabView(payload: payload)
-                                    } else {
-                                        NotchHomeView(albumArtNamespace: albumArtNamespace)
-                                    }
                               }
                           }
                           .id(coordinator.currentView)
@@ -1492,19 +1319,6 @@ struct ContentView: View {
         }
     }
 
-    private func extensionSneakPeekText(preferredTitle: String, preferredSubtitle: String?, descriptor: AtollLiveActivityDescriptor?) -> String {
-        let trimmedPreferredTitle = preferredTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        let descriptorTitle = descriptor?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Extension"
-        let title = trimmedPreferredTitle.isEmpty ? descriptorTitle : trimmedPreferredTitle
-
-        let trimmedPreferredSubtitle = preferredSubtitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let descriptorSubtitle = descriptor?.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let subtitle = !trimmedPreferredSubtitle.isEmpty ? trimmedPreferredSubtitle : descriptorSubtitle
-
-        guard !subtitle.isEmpty else { return title }
-        return "\(title) • \(subtitle)"
-    }
-
     private let reminderTimeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .none
@@ -1542,7 +1356,7 @@ struct ContentView: View {
         let centerBaseWidth = max(rawCenterBaseWidth, 96)
         let inlineSneakPeekActive = (
             coordinator.expandingView.show &&
-            (coordinator.expandingView.type == .music || coordinator.expandingView.type == .timer) &&
+            coordinator.expandingView.type == .music &&
             Defaults[.enableSneakPeek] &&
             Defaults[.sneakPeekStyles] == .inline
         )
@@ -1638,22 +1452,6 @@ struct ContentView: View {
                             .foregroundStyle(Defaults[.coloredSpectrogram] ? Color(nsColor: musicManager.avgColor) : Color.gray)
                             .padding(.trailing, 8)
                             .opacity((coordinator.expandingView.show && coordinator.expandingView.type == .music && Defaults[.enableSneakPeek] && Defaults[.sneakPeekStyles] == .inline) ? 1 : 0)
-                    } else if(coordinator.expandingView.show && coordinator.expandingView.type == .timer) {
-                        MarqueeText(
-                            .constant(timerManager.timerName),
-                            textColor: timerManager.timerColor,
-                            minDuration: 0.4,
-                            frameWidth: max(0, (width - vm.closedNotchSize.width) / 2 - 12)
-                        )
-                        .padding(.leading, 8)
-                        .opacity((coordinator.expandingView.show && Defaults[.enableSneakPeek] && Defaults[.sneakPeekStyles] == .inline) ? 1 : 0)
-                        Spacer(minLength: vm.closedNotchSize.width)
-                        Text(timerManager.formattedRemainingTime())
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .foregroundStyle(timerManager.timerColor)
-                            .padding(.trailing, 8)
-                            .opacity((coordinator.expandingView.show && coordinator.expandingView.type == .timer && Defaults[.enableSneakPeek] && Defaults[.sneakPeekStyles] == .inline) ? 1 : 0)
                     } else if Defaults[.showSongMetadataInClosedNotch] && isNonNotchScreen && !musicManager.songTitle.isEmpty {
                         MarqueeText(
                             .constant("\(musicManager.songTitle) • \(musicManager.artistName)"),
@@ -1670,7 +1468,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private func musicTrailingWing(for secondary: MusicSecondaryLiveActivity?, width: CGFloat, height: CGFloat) -> some View {
-        musicRightWing(for: secondary, notchHeight: height, trailingWidth: width)
+        musicRightWing(for: secondary, notchHeight: height)
             .frame(width: width, height: height, alignment: .center)
             .contentShape(Rectangle())
             .onHover { hovering in
@@ -1688,11 +1486,7 @@ struct ContentView: View {
             .contentTransition(.symbolEffect(.replace))
     }
 
-    private func resolveMusicSecondaryLiveActivity(isMusicPairingEligible: Bool = true) -> MusicSecondaryLiveActivity? {
-        if coordinator.timerLiveActivityEnabled && timerManager.isTimerActive {
-            return .timer
-        }
-
+    private func resolveMusicSecondaryLiveActivity() -> MusicSecondaryLiveActivity? {
         if enableReminderLiveActivity, reminderManager.isActive, let reminder = reminderManager.activeReminder {
             return .reminder(reminder)
         }
@@ -1710,15 +1504,6 @@ struct ContentView: View {
             return .capsLock(showLabel: showCapsLockLabel)
         }
 
-        if isMusicPairingEligible, let extensionPayload = resolvedExtensionMusicPayload() {
-            return .extensionPayload(extensionPayload)
-        }
-
-        // Shelf: show file count as lowest-priority secondary
-        if !shelfState.isEmpty && !lockScreenManager.isLocked && !enableMinimalisticUI {
-            return .shelf(count: shelfState.items.count)
-        }
-
         return nil
     }
 
@@ -1726,8 +1511,6 @@ struct ContentView: View {
         guard let secondary else { return baseWidth }
 
         switch secondary {
-        case .timer:
-            return timerRightWingWidth(baseWidth: baseWidth, centerBaseWidth: centerBaseWidth)
         case .reminder(let entry):
             return reminderRightWingWidth(for: entry, baseWidth: baseWidth, notchHeight: notchHeight, now: reminderManager.currentDate)
         case .capsLock(let showLabel):
@@ -1736,39 +1519,7 @@ struct ContentView: View {
             return focusRightWingWidth(baseWidth: baseWidth)
         case .recording:
             return recordingRightWingWidth(baseWidth: baseWidth)
-        case .extensionPayload(let payload):
-            let maxWidth = baseWidth + centerBaseWidth * 0.6
-            return ExtensionLayoutMetrics.trailingWidth(for: payload, baseWidth: baseWidth, maxWidth: maxWidth)
-        case .shelf:
-            return baseWidth
         }
-    }
-
-    private func timerRightWingWidth(baseWidth: CGFloat, centerBaseWidth: CGFloat) -> CGFloat {
-        if timerShowsCountdown {
-            return timerCountdownWingWidth(baseWidth: baseWidth)
-        }
-
-        let showsProgress = timerShowsProgress
-        let usesRingProgress = timerProgressStyle == .ring
-
-        switch (showsProgress, usesRingProgress) {
-        case (true, true):
-            return scaledWingWidth(baseWidth: baseWidth, centerBaseWidth: centerBaseWidth, factor: 0.46, extra: 18)
-        case (true, false):
-            return scaledWingWidth(baseWidth: baseWidth, centerBaseWidth: centerBaseWidth, factor: 0.52, extra: 24)
-        case (false, _):
-            return scaledWingWidth(baseWidth: baseWidth, centerBaseWidth: centerBaseWidth, factor: 0.38, extra: 12)
-        }
-    }
-
-    private func timerCountdownWingWidth(baseWidth: CGFloat) -> CGFloat {
-        let padding: CGFloat = 18
-        let ringWidth: CGFloat = (timerShowsProgress && timerProgressStyle == .ring) ? 30 : 0
-        let spacing: CGFloat = (ringWidth > 0) ? 8 : 0
-        let countdownText = timerManager.formattedRemainingTime()
-        let countdownWidth = TimerSupplementMetrics.countdownFrameWidth(for: countdownText)
-        return max(baseWidth, padding + ringWidth + spacing + countdownWidth)
     }
 
     private func reminderRightWingWidth(for entry: ReminderLiveActivityManager.ReminderEntry, baseWidth: CGFloat, notchHeight: CGFloat, now: Date) -> CGFloat {
@@ -1814,10 +1565,6 @@ struct ContentView: View {
                     .fill(Color.black)
 
                 switch secondary {
-                case .timer:
-                    Image(systemName: "timer")
-                        .font(.system(size: badgeSize * 0.55, weight: .semibold))
-                        .foregroundStyle(timerAccentColor)
                 case .reminder(let entry):
                     let accent = reminderColor(for: entry, now: reminderManager.currentDate)
                     Image(systemName: "clock")
@@ -1837,16 +1584,6 @@ struct ContentView: View {
                     Image(systemName: "capslock.fill")
                         .font(.system(size: badgeSize * 0.5, weight: .semibold))
                         .foregroundStyle(capsLockTintMode.color)
-                case .extensionPayload(let payload):
-                    ExtensionBadgeIconView(
-                        descriptor: payload.descriptor.leadingIcon,
-                        accent: payload.descriptor.accentColor.swiftUIColor,
-                        size: badgeSize
-                    )
-                case .shelf:
-                    Image(systemName: "tray.and.arrow.down.fill")
-                        .font(.system(size: badgeSize * 0.50, weight: .semibold))
-                        .foregroundStyle(.white)
                 }
             }
             .frame(width: badgeSize, height: badgeSize)
@@ -1858,33 +1595,16 @@ struct ContentView: View {
     }
 
     private func badgeDisplaySize(for secondary: MusicSecondaryLiveActivity?, baseSize: CGFloat) -> CGFloat {
-        guard let secondary else { return baseSize }
-        switch secondary {
-        default:
-            return baseSize
-        }
+        baseSize
     }
 
     private func badgeOverlayOffset(for secondary: MusicSecondaryLiveActivity?, badgeSize: CGFloat) -> CGSize {
-        guard let secondary else { return CGSize(width: badgeSize * 0.2, height: badgeSize * 0.25) }
-        switch secondary {
-        default:
-            return CGSize(width: badgeSize * 0.2, height: badgeSize * 0.25)
-        }
+        CGSize(width: badgeSize * 0.2, height: badgeSize * 0.25)
     }
 
     @ViewBuilder
-    private func musicRightWing(for secondary: MusicSecondaryLiveActivity?, notchHeight: CGFloat, trailingWidth: CGFloat) -> some View {
+    private func musicRightWing(for secondary: MusicSecondaryLiveActivity?, notchHeight: CGFloat) -> some View {
         switch secondary {
-        case .timer:
-            MusicTimerSupplementView(
-                timerManager: timerManager,
-                accentColor: timerAccentColor,
-                showsCountdown: timerShowsCountdown,
-                showsProgress: timerShowsProgress,
-                progressStyle: timerProgressStyle,
-                notchHeight: notchHeight
-            )
         case .reminder(let entry):
             MusicReminderSupplementView(
                 entry: entry,
@@ -1903,16 +1623,6 @@ struct ContentView: View {
             spectrumView(forceSpectrum: true)
         case .recording:
             spectrumView(forceSpectrum: true, trailingInset: 6)
-        case .extensionPayload(let payload):
-            ExtensionMusicWingView(payload: payload, notchHeight: notchHeight, trailingWidth: trailingWidth)
-        case .shelf(let count):
-            // File count badge: bold white number, like a minimal pill
-            Text("\(count)")
-                .font(.system(.callout, design: .rounded, weight: .bold))
-                .foregroundStyle(.white)
-                .contentTransition(.numericText(countsDown: false))
-                .animation(.smooth(duration: 0.3), value: count)
-                .frame(alignment: .center)
         case .none:
             spectrumView(
                 forceSpectrum: false,
@@ -1976,19 +1686,6 @@ struct ContentView: View {
         }
     }
 
-    private var timerAccentColor: Color {
-        switch timerIconColorMode {
-        case .adaptive:
-            if let presetId = timerManager.activePresetId,
-               let preset = timerPresets.first(where: { $0.id == presetId }) {
-                return preset.color
-            }
-            return timerManager.timerColor
-        case .solid:
-            return timerSolidColor
-        }
-    }
-
     private func reminderIconName(for reminder: ReminderLiveActivityManager.ReminderEntry, now: Date) -> String {
         isReminderCritical(reminder, now: now) ? ReminderLiveActivityManager.criticalIconName : ReminderLiveActivityManager.standardIconName
     }
@@ -2000,272 +1697,9 @@ struct ContentView: View {
         return remaining > 0 && remaining <= window
     }
 
-    private func extensionSecondaryPayloadID(for secondary: MusicSecondaryLiveActivity?) -> String? {
-        guard case let .extensionPayload(payload) = secondary else { return nil }
-        return payload.id
-    }
-
-    private func resolvedExtensionMusicPayload() -> ExtensionLiveActivityPayload? {
-        let candidates = extensionLiveActivityManager.sortedActivities(for: true)
-        guard let payload = candidates.first else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .music,
-                reason: "no eligible coexistence payloads",
-                pendingCount: candidates.count
-            )
-            ExtensionRoutingDiagnostics.shared.reset(.music)
-            return nil
-        }
-
-        guard enableExtensionLiveActivities else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .music,
-                reason: "feature toggle disabled",
-                pendingCount: candidates.count
-            )
-            return nil
-        }
-
-        guard closedMusicContentEnabled else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .music,
-                reason: "music content disabled",
-                pendingCount: candidates.count
-            )
-            return nil
-        }
-
-        guard vm.notchState == .closed else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .music,
-                reason: "notch is \(vm.notchState)",
-                pendingCount: candidates.count
-            )
-            return nil
-        }
-
-        guard !vm.hideOnClosed else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .music,
-                reason: "hideOnClosed engaged (fullscreen)",
-                pendingCount: candidates.count
-            )
-            return nil
-        }
-
-        guard !lockScreenManager.isLocked else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .music,
-                reason: "lock screen currently active",
-                pendingCount: candidates.count
-            )
-            return nil
-        }
-
-        guard !isMusicHUDDeferredAfterUnlock else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .music,
-                reason: "waiting for lock screen unlock animation to finish",
-                pendingCount: candidates.count
-            )
-            return nil
-        }
-
-        guard coordinator.musicLiveActivityEnabled else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .music,
-                reason: "music live activity disabled in settings",
-                pendingCount: candidates.count
-            )
-            return nil
-        }
-
-        ExtensionRoutingDiagnostics.shared.logDisplay(.music, payload: payload)
-        return payload
-    }
-
-    private func resolvedExtensionStandalonePayload(excluding musicPayloadID: String?) -> ExtensionLiveActivityPayload? {
-        let baseCandidates = extensionLiveActivityManager.sortedActivities()
-        guard !baseCandidates.isEmpty else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .standalone,
-                reason: "no active extension payloads",
-                pendingCount: 0
-            )
-            ExtensionRoutingDiagnostics.shared.reset(.standalone)
-            return nil
-        }
-
-        let candidates = baseCandidates.filter { $0.id != musicPayloadID }
-        guard let payload = candidates.first else {
-            if let musicPayloadID {
-                ExtensionRoutingDiagnostics.shared.logSuppression(
-                    .standalone,
-                    reason: "all pending payloads are paired with music (\(musicPayloadID))",
-                    pendingCount: baseCandidates.count
-                )
-            } else {
-                ExtensionRoutingDiagnostics.shared.logSuppression(
-                    .standalone,
-                    reason: "no standalone payloads after filtering",
-                    pendingCount: baseCandidates.count
-                )
-                ExtensionRoutingDiagnostics.shared.reset(.standalone)
-            }
-            return nil
-        }
-
-        guard enableExtensionLiveActivities else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .standalone,
-                reason: "feature toggle disabled",
-                pendingCount: candidates.count
-            )
-            return nil
-        }
-
-        guard vm.notchState == .closed else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .standalone,
-                reason: "notch is \(vm.notchState)",
-                pendingCount: candidates.count
-            )
-            return nil
-        }
-
-        guard !vm.hideOnClosed else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .standalone,
-                reason: "hideOnClosed engaged (fullscreen)",
-                pendingCount: candidates.count
-            )
-            return nil
-        }
-
-        guard !lockScreenManager.isLocked else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .standalone,
-                reason: "lock screen currently active",
-                pendingCount: candidates.count
-            )
-            return nil
-        }
-
-        guard vm.effectiveClosedNotchHeight > 0 else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .standalone,
-                reason: "effective notch height is \(vm.effectiveClosedNotchHeight)",
-                pendingCount: candidates.count
-            )
-            return nil
-        }
-
-        guard !isCurrentScreenExpansionVisible else {
-            ExtensionRoutingDiagnostics.shared.logSuppression(
-                .standalone,
-                reason: "expanding view \(String(describing: currentScreenExpansionType ?? coordinator.expandingView.type)) visible",
-                pendingCount: candidates.count
-            )
-            return nil
-        }
-
-        ExtensionRoutingDiagnostics.shared.logDisplay(.standalone, payload: payload)
-        return payload
-    }
-
-    private func extensionStandaloneLayout(for payload: ExtensionLiveActivityPayload, notchHeight: CGFloat, isHovering: Bool) -> ExtensionStandaloneLayout {
-        let outerHeight = notchHeight
-        let contentHeight = max(0, notchHeight - (isHovering ? 0 : 12))
-        let leadingWidth = max(contentHeight, 44)
-        let centerWidth: CGFloat = max(vm.closedNotchSize.width + (isHovering ? 8 : 0), 96)
-        let trailingWidth = ExtensionLayoutMetrics.trailingWidth(
-            for: payload,
-            baseWidth: leadingWidth,
-            maxWidth: leadingWidth + centerWidth * 0.6
-        )
-        let totalWidth = leadingWidth + centerWidth + trailingWidth
-        return ExtensionStandaloneLayout(
-            totalWidth: totalWidth,
-            outerHeight: outerHeight,
-            contentHeight: contentHeight,
-            leadingWidth: leadingWidth,
-            centerWidth: centerWidth,
-            trailingWidth: trailingWidth
-        )
-    }
-
-    @MainActor
-    private final class ExtensionRoutingDiagnostics {
-        static let shared = ExtensionRoutingDiagnostics()
-
-        enum Channel: Hashable {
-            case music
-            case standalone
-
-            var label: String {
-                switch self {
-                case .music:
-                    return "music pairing"
-                case .standalone:
-                    return "standalone notch"
-                }
-            }
-        }
-
-        private var lastMessages: [Channel: String] = [:]
-
-        func logSuppression(_ channel: Channel, reason: String, pendingCount: Int) {
-            log("Extension \(channel.label) suppressed: \(reason) (pending: \(pendingCount))", channel: channel)
-        }
-
-        func logDisplay(_ channel: Channel, payload: ExtensionLiveActivityPayload) {
-            log("Extension \(channel.label) showing \(payload.descriptor.id) from \(payload.bundleIdentifier)", channel: channel)
-        }
-
-        func reset(_ channel: Channel) {
-            lastMessages.removeValue(forKey: channel)
-        }
-
-        private func log(_ message: String, channel: Channel) {
-            guard Defaults[.extensionDiagnosticsLoggingEnabled] else { return }
-            guard lastMessages[channel] != message else { return }
-            lastMessages[channel] = message
-            Logger.log(message, category: .extensions)
-        }
-    }
-    
-    @ViewBuilder
-    var dragDetector: some View {
-        if lockScreenManager.isLocked {
-            EmptyView()
-        } else if Defaults[.dynamicShelf] && !Defaults[.enableMinimalisticUI] {
-            Color.clear
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .onDrop(of: [.data], isTargeted: $vm.dragDetectorTargeting) { _ in true }
-                .onChange(of: vm.anyDropZoneTargeting) { _, isTargeted in
-                    if isTargeted, vm.notchState == .closed {
-                        openNotch(target: .shelf)
-                    } else if !isTargeted {
-                        if vm.dropEvent {
-                            vm.dropEvent = false
-                            return
-                        }
-
-                        vm.dropEvent = false
-                        if !shouldPreventAutoClose() {
-                            vm.close()
-                        }
-                    }
-                }
-        } else {
-            EmptyView()
-        }
-    }
-
     // MARK: - Private Methods
-    private func openNotch(target: NotchViews? = nil) {
-        vm.open(target: target)
+    private func openNotch() {
+        vm.open()
     }
 
     private func shouldShowClosedMusicWaveformPlayPauseOverlay(for secondary: MusicSecondaryLiveActivity?) -> Bool {
@@ -2328,7 +1762,6 @@ struct ContentView: View {
         }
         hoverTask?.cancel()
         stopHoverClickMonitor()
-        removeStickyTerminalClickMonitor()
         stopHiddenEdgeHoverPolling()
         stopFullscreenPointerMonitor()
         stopRetainedHoverExitWatchdog()
@@ -2476,46 +1909,6 @@ struct ContentView: View {
         }
     }
 
-    /// Installs the global outside-click monitor whenever the Terminal tab is open
-    /// (e.g. keyboard-opened terminal), regardless of sticky mode.
-    ///
-    /// Sticky mode only controls whether the terminal closes when the cursor leaves
-    /// the notch (see `shouldPreventAutoClose`).  An outside click should always close
-    /// the terminal — this covers the case where the terminal is opened via the
-    /// shortcut and the cursor never enters the notch, so there's no hover-out event
-    /// to trigger the normal auto-close.
-    ///
-    /// While the cursor is hovering inside the notch, hover handling owns close
-    /// behavior, so the monitor is not installed; it is re-synced on hover-out.
-    private func syncStickyTerminalOutsideClickMonitor() {
-        guard vm.notchState == .open, coordinator.currentView == .terminal, !isHovering else {
-            removeStickyTerminalClickMonitor()
-            return
-        }
-        installStickyTerminalClickMonitor()
-    }
-
-    private func installStickyTerminalClickMonitor() {
-        guard stickyTerminalClickMonitor == nil else { return }
-        stickyTerminalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak vm] _ in
-            Task { @MainActor in
-                guard let vm, vm.notchState == .open else { return }
-                let clickLocation = NSEvent.mouseLocation
-                if self.isPointInsideNotchWindow(clickLocation) {
-                    return
-                }
-                vm.close()
-            }
-        }
-    }
-
-    private func removeStickyTerminalClickMonitor() {
-        if let stickyTerminalClickMonitor {
-            NSEvent.removeMonitor(stickyTerminalClickMonitor)
-            self.stickyTerminalClickMonitor = nil
-        }
-    }
-
     // MARK: - Hover Management
     
     /// Handle hover state changes with debouncing
@@ -2534,7 +1927,6 @@ struct ContentView: View {
             if !recordingLiveActivityVisibleOnClosedNotch {
                 startHoverClickMonitor()
             }
-            removeStickyTerminalClickMonitor()
         } else {
             stopHoverClickMonitor()
             if isHoveringClosedMusicWaveformControl {
@@ -2554,13 +1946,11 @@ struct ContentView: View {
                 triggerHapticIfAllowed()
             }
 
-            let shouldFocusTimerTab = enableTimerFeature && timerDisplayMode == .tab && timerManager.isTimerActive && !enableMinimalisticUI
-
             guard vm.notchState == .closed,
                 !isSneakPeekVisibleOnCurrentScreen,
                 !isConnectivityHUDVisible,
                 !recordingLiveActivityVisibleOnClosedNotch,
-                (Defaults[.openNotchOnHover] || shouldFocusTimerTab) else { return }
+                Defaults[.openNotchOnHover] else { return }
 
             hoverTask = Task {
                 try? await Task.sleep(for: .seconds(Defaults[.minimumHoverDuration]))
@@ -2575,7 +1965,7 @@ struct ContentView: View {
                           !self.isConnectivityHUDVisible,
                           !self.coordinator.isHoverOpenSuppressed else { return }
 
-                    self.openNotch(target: shouldFocusTimerTab ? .timer : nil)
+                    self.openNotch()
                 }
             }
         } else {
@@ -2601,12 +1991,6 @@ struct ContentView: View {
 
         if vm.notchState == .open && !shouldPreventAutoClose() {
             vm.close()
-        } else if vm.notchState == .open
-                    && Defaults[.terminalStickyMode]
-                    && coordinator.currentView == .terminal {
-            // Re-sync monitor state through one code path to avoid
-            // monitor lifecycle races between hover and state updates.
-            syncStickyTerminalOutsideClickMonitor()
         }
     }
 
@@ -2759,10 +2143,7 @@ struct ContentView: View {
     // Helper function to check if any popovers are active
     private func hasAnyActivePopovers() -> Bool {
      return vm.isBatteryPopoverActive || 
-         vm.isClipboardPopoverActive || 
          vm.isColorPickerPopoverActive || 
-         vm.isStatsPopoverActive ||
-         vm.isTimerPopoverActive ||
          vm.isPerAppVolumePopoverActive ||
          vm.isCaffeinatePopoverActive ||
          vm.isMediaOutputPopoverActive ||
@@ -2770,11 +2151,7 @@ struct ContentView: View {
     }
 
     private func shouldPreventAutoClose() -> Bool {
-        // Dragging a shelf item out necessarily takes the cursor off the notch.
-        // Without this, the hover-exit timer closes the panel mid-drag, tearing
-        // down the NSView that is acting as the drag source and cancelling the
-        // session — an independent second cause of "drag-out doesn't work".
-        coordinator.firstLaunch || hasAnyActivePopovers() || vm.isAutoCloseSuppressed || ShelfSelectionModel.shared.isDragging || ClipboardManager.shared.isDraggingItem || SharingStateManager.shared.preventNotchClose || (Defaults[.terminalStickyMode] && coordinator.currentView == .terminal)
+        coordinator.firstLaunch || hasAnyActivePopovers() || vm.isAutoCloseSuppressed
     }
     
     // Helper to prevent rapid haptic feedback
@@ -2786,23 +2163,6 @@ struct ContentView: View {
         }
     }
     
-    // Helper to check if stats tab has 4+ graphs (needs expanded height)
-    private func enabledStatsGraphCount() -> Int {
-        var enabledCount = 0
-        if showCpuGraph { enabledCount += 1 }
-        if showMemoryGraph { enabledCount += 1 }
-        if showGpuGraph { enabledCount += 1 }
-        if showNetworkGraph { enabledCount += 1 }
-        if showDiskGraph { enabledCount += 1 }
-        return enabledCount
-    }
-
-    private func statsRowCount() -> Int {
-        let count = enabledStatsGraphCount()
-        if count == 0 { return 0 }
-        return count <= 3 ? 1 : 2
-    }
-
     // Estimate the height required for minimalistic overrides (notably web content) and clamp it to the notch bounds.
    
     // MARK: - Gesture Handling
@@ -3228,42 +2588,27 @@ struct ContentView: View {
     private func shouldFixSizeForSneakPeek() -> Bool {
         guard isSneakPeekVisibleOnCurrentScreen else { return false }
         let style = resolvedSneakPeekStyle()
-        
-        // Check for extension sneak peek
-        if case .extensionLiveActivity = coordinator.sneakPeek.type {
-            return vm.notchState == .closed && style == .standard
-        }
-        
-        // Original logic for other types
+
         let isMusicSneak = coordinator.sneakPeek.type == .music && vm.notchState == .closed && !vm.hideOnClosed && style == .standard
-        let isTimerSneak = coordinator.sneakPeek.type == .timer && !vm.hideOnClosed && style == .standard
         let isReminderSneak = coordinator.sneakPeek.type == .reminder && !vm.hideOnClosed && style == .standard
-        let isOtherSneak = coordinator.sneakPeek.type != .music && coordinator.sneakPeek.type != .timer && coordinator.sneakPeek.type != .reminder && vm.notchState == .closed
+        let isOtherSneak = coordinator.sneakPeek.type != .music && coordinator.sneakPeek.type != .reminder && vm.notchState == .closed
         
-        return isMusicSneak || isTimerSneak || isReminderSneak || isOtherSneak
+        return isMusicSneak || isReminderSneak || isOtherSneak
     }
 
     private func resolvedSneakPeekStyle() -> SneakPeekStyle {
-        if case .extensionLiveActivity = coordinator.sneakPeek.type {
-            return .standard
-        }
-        return coordinator.sneakPeek.styleOverride ?? Defaults[.sneakPeekStyles]
+        coordinator.sneakPeek.styleOverride ?? Defaults[.sneakPeekStyles]
     }
 }
 
 private enum MusicSecondaryLiveActivity: Equatable {
-    case timer
     case reminder(ReminderLiveActivityManager.ReminderEntry)
     case recording
     case focus(FocusModeType)
     case capsLock(showLabel: Bool)
-    case extensionPayload(ExtensionLiveActivityPayload)
-    case shelf(count: Int)
 
     var id: String {
         switch self {
-        case .timer:
-            return "timer"
         case .reminder(let entry):
             return "reminder-\(entry.id)"
         case .recording:
@@ -3272,127 +2617,8 @@ private enum MusicSecondaryLiveActivity: Equatable {
             return "focus-\(mode.rawValue)"
         case .capsLock(let showLabel):
             return showLabel ? "caps-lock-label" : "caps-lock-icon"
-        case .extensionPayload(let payload):
-            return "extension-\(payload.id)"
-        case .shelf(let count):
-            return "shelf-\(count)"
         }
     }
-}
-
-private struct MusicTimerSupplementView: View {
-    @ObservedObject var timerManager: TimerManager
-    let accentColor: Color
-    let showsCountdown: Bool
-    let showsProgress: Bool
-    let progressStyle: TimerProgressStyle
-    let notchHeight: CGFloat
-
-    private var clampedProgress: Double {
-        min(max(timerManager.progress, 0), 1)
-    }
-
-    private var showsRingProgress: Bool {
-        showsProgress && progressStyle == .ring
-    }
-
-    private var showsBarProgress: Bool {
-        showsProgress && progressStyle == .bar
-    }
-
-    private var countdownText: String {
-        timerManager.formattedRemainingTime()
-    }
-
-    private var countdownTextWidth: CGFloat {
-        max(1, TimerSupplementMetrics.countdownTextWidth(for: countdownText))
-    }
-
-    private var countdownFrameWidth: CGFloat {
-        TimerSupplementMetrics.countdownFrameWidth(for: countdownText)
-    }
-
-    private var timerNameFrameWidth: CGFloat {
-        TimerSupplementMetrics.timerNameFrameWidth(for: timerManager.timerName)
-    }
-
-    private var ringDiameter: CGFloat {
-        max(min(notchHeight - 4, 26), 20)
-    }
-
-    var body: some View {
-        HStack(spacing: showsRingProgress && showsCountdown ? 8 : 0) {
-            if showsRingProgress {
-                ringView
-            }
-
-            if showsCountdown {
-                countdownStack
-            } else if showsBarProgress {
-                standaloneBarView
-            } else {
-                timerNameView
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-    }
-
-    private var countdownStack: some View {
-        VStack(alignment: .trailing, spacing: showsBarProgress ? 4 : 0) {
-            Text(countdownText)
-                .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                .foregroundColor(timerManager.isOvertime ? .red : .white)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(width: countdownFrameWidth, alignment: .trailing)
-
-            if showsBarProgress {
-                barView(width: countdownTextWidth)
-            }
-        }
-        .padding(.trailing, 2)
-        .frame(maxWidth: .infinity, alignment: .trailing)
-    }
-
-    private var ringView: some View {
-        ZStack {
-            Circle()
-                .stroke(Color.white.opacity(0.18), lineWidth: 3)
-            Circle()
-                .trim(from: 0, to: clampedProgress)
-                .stroke(accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(.smooth(duration: 0.25), value: clampedProgress)
-        }
-        .frame(width: ringDiameter, height: ringDiameter)
-        .frame(width: max(ringDiameter + 4, 30), height: notchHeight, alignment: .center)
-    }
-
-    private var standaloneBarView: some View {
-        barView(width: 68)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-    }
-
-    private var timerNameView: some View {
-        Text(timerManager.timerName)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundColor(.white)
-            .lineLimit(1)
-            .frame(width: timerNameFrameWidth, alignment: .trailing)
-    }
-
-    private func barView(width: CGFloat) -> some View {
-        Capsule()
-            .fill(Color.white.opacity(0.15))
-            .frame(width: width, height: 4)
-            .overlay(alignment: .leading) {
-                Capsule()
-                    .fill(accentColor)
-                    .frame(width: width * max(0, CGFloat(clampedProgress)), height: 4)
-                    .animation(.smooth(duration: 0.25), value: clampedProgress)
-            }
-    }
-
 }
 
 private struct MusicReminderSupplementView: View {
@@ -3494,24 +2720,6 @@ private typealias MusicSupplementFont = NSFont
 #elseif canImport(UIKit)
 private typealias MusicSupplementFont = UIFont
 #endif
-
-private enum TimerSupplementMetrics {
-    static func countdownTextWidth(for text: String) -> CGFloat {
-        // Measure with a fully monospaced font (matching the `.monospaced` design used
-        // to render) so hour-format times like 1:00:00 aren't under-measured and clipped.
-        musicMeasureText(text, font: MusicSupplementFont.monospacedSystemFont(ofSize: 13, weight: .semibold))
-    }
-
-    static func countdownFrameWidth(for text: String) -> CGFloat {
-        max(countdownTextWidth(for: text) + 16, 72)
-    }
-
-    static func timerNameFrameWidth(for text: String) -> CGFloat {
-        guard !text.isEmpty else { return 64 }
-        let width = musicMeasureText(text, font: MusicSupplementFont.systemFont(ofSize: 12, weight: .medium))
-        return max(width + 14, 64)
-    }
-}
 
 private enum ReminderSupplementMetrics {
     static func digitalCountdownText(for entry: ReminderLiveActivityManager.ReminderEntry, now: Date) -> String {

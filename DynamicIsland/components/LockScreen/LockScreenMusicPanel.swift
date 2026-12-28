@@ -1660,7 +1660,7 @@ struct LockScreenMusicPanel: View {
     }
 
     private var lockScreenAppIcon: Image? {
-        guard showAppIcon, !musicManager.usingAppIconForArtwork else { return nil }
+        guard showAppIcon else { return nil }
         let bundleIdentifier = musicManager.bundleIdentifier ?? "com.apple.Music"
         return AppIcon(for: bundleIdentifier)
     }

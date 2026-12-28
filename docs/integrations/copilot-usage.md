@@ -1,7 +1,7 @@
 # GitHub Copilot usage monitor
 
 The optional GitHub Copilot card lives alongside Claude, Codex, Cursor and other
-providers in Atoll's Usage panel. Enable it in Settings → Stats → LLM Providers.
+providers in Atoll's Usage panel. Enable it in Settings → Usage → LLM providers.
 It displays account-wide billing quota, shared across Copilot Desktop and IDEs.
 It does not monitor individual task activity and requires no repository hooks.
 

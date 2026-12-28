@@ -56,6 +56,8 @@ private enum AppIconCache {
     static let icons: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
         cache.countLimit = 32
+        // 同时限制总像素内存，避免高分辨率图标随条目数线性增长。
+        cache.totalCostLimit = 16 * 1024 * 1024
         return cache
     }()
     private static let launchObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -72,7 +74,10 @@ private enum AppIconCache {
         let workspace = NSWorkspace.shared
         guard let appURL = workspace.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
         let icon = workspace.icon(forFile: appURL.path)
-        icons.setObject(icon, forKey: bundleID as NSString)
+        let cost = icon.representations.reduce(0) { partial, representation in
+            partial + max(1, representation.pixelsWide * representation.pixelsHigh * 4)
+        }
+        icons.setObject(icon, forKey: bundleID as NSString, cost: cost)
         return icon
     }
 }

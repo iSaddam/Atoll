@@ -297,13 +297,14 @@ class BluetoothAudioManager: ObservableObject {
 
     /// Starts polling for device connection changes (fallback mechanism)
     private func startPollingForChanges() {
-        print("🎧 [BluetoothAudioManager] Starting polling timer (3s interval)...")
+        print("🎧 [BluetoothAudioManager] Starting polling timer (10s interval)...")
         
-        let timer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+        // 分布式通知是主触发源，兜底轮询只需低频补漏以降低空闲 CPU 唤醒。
+        let timer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: true) { [weak self] _ in
             self?.checkForDeviceChanges()
         }
         // Let the system coalesce this with other wake-ups.
-        timer.tolerance = 1.0
+        timer.tolerance = 3.0
         pollingTimer = timer
     }
     

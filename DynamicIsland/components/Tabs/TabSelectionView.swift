@@ -20,7 +20,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import AtollExtensionKit
 import SwiftUI
 import Defaults
 import AppKit
@@ -30,32 +29,18 @@ struct TabModel: Identifiable {
     let label: String
     let icon: String
     let view: NotchViews
-    let experienceID: String?
-    let accentColor: Color?
 
-    init(label: String, icon: String, view: NotchViews, experienceID: String? = nil, accentColor: Color? = nil) {
-        self.id = experienceID.map { "extension-\($0)" } ?? "system-\(view)-\(label)"
+    init(label: String, icon: String, view: NotchViews) {
+        self.id = "system-\(view)-\(label)"
         self.label = label
         self.icon = icon
         self.view = view
-        self.experienceID = experienceID
-        self.accentColor = accentColor
     }
 }
 
 struct TabSelectionView: View {
     @ObservedObject var coordinator = DynamicIslandViewCoordinator.shared
-    @ObservedObject private var extensionNotchExperienceManager = ExtensionNotchExperienceManager.shared
-    @StateObject private var quickShareService = QuickShareService.shared
-    @Default(.quickShareProvider) private var quickShareProvider
-    @State private var showQuickSharePopover = false
-    @Default(.enableTimerFeature) var enableTimerFeature
-    @Default(.enableStatsFeature) var enableStatsFeature
     @Default(.enableColorPickerFeature) var enableColorPickerFeature
-    @Default(.timerDisplayMode) var timerDisplayMode
-    @Default(.enableThirdPartyExtensions) private var enableThirdPartyExtensions
-    @Default(.enableExtensionNotchExperiences) private var enableExtensionNotchExperiences
-    @Default(.enableExtensionNotchTabs) private var enableExtensionNotchTabs
     // Observed so the tab list refreshes when the Home tab's content toggles change.
     @Default(.showCalendar) private var showCalendar
     @Default(.showMirror) private var showMirror
@@ -99,47 +84,9 @@ struct TabSelectionView: View {
             tabsArray.append(TabModel(label: "Home", icon: "house.fill", view: .home))
         }
 
-        if coordinator.availableStandardTabs.contains(.shelf) {
-            tabsArray.append(TabModel(label: "Shelf", icon: "tray.fill", view: .shelf))
-        }
-        
-        if coordinator.availableStandardTabs.contains(.timer) {
-            tabsArray.append(TabModel(label: "Timer", icon: "timer", view: .timer))
-        }
-
-        // Stats tab only shown when stats feature is enabled
-        if coordinator.availableStandardTabs.contains(.stats) {
-            tabsArray.append(TabModel(label: "Stats", icon: "chart.xyaxis.line", view: .stats))
-        }
-
         // Usage tab only shown when LLM usage feature is enabled
         if coordinator.availableStandardTabs.contains(.llmUsage) {
             tabsArray.append(TabModel(label: "Usage", icon: "chart.bar.doc.horizontal", view: .llmUsage))
-        }
-
-        if coordinator.availableStandardTabs.contains(.notes) {
-            let label = Defaults[.enableNotes] ? "Notes" : "Clipboard"
-            let icon = Defaults[.enableNotes] ? "note.text" : "doc.on.clipboard"
-            tabsArray.append(TabModel(label: label, icon: icon, view: .notes))
-        }
-        if coordinator.availableStandardTabs.contains(.terminal) {
-            tabsArray.append(TabModel(label: "Terminal", icon: "apple.terminal", view: .terminal))
-        }
-        if extensionTabsEnabled {
-            for payload in extensionTabPayloads {
-                guard let tab = payload.descriptor.tab else { continue }
-                let accent = payload.descriptor.accentColor.swiftUIColor
-                let iconName = tab.iconSymbolName ?? "puzzlepiece.extension"
-                tabsArray.append(
-                    TabModel(
-                        label: tab.title,
-                        icon: iconName,
-                        view: .extensionExperience,
-                        experienceID: payload.descriptor.id,
-                        accentColor: accent
-                    )
-                )
-            }
         }
         return tabsArray
     }
@@ -163,21 +110,19 @@ struct TabSelectionView: View {
             : AnyLayout(HStackLayout(spacing: 24))
 
         let stack = layout {
-            ForEach(Array(tabs.enumerated()), id: \.element.id) { idx, tab in
+            ForEach(tabs) { tab in
                 let isSelected = isSelected(tab)
-                let activeAccent = tab.accentColor ?? .white
 
                 // Render the tab button
                 TabButton(label: tab.label, icon: tab.icon, selected: isSelected) {
                     select(tab)
                 }
                 .frame(width: vertical ? 30 : nil, height: 26)
-                .foregroundStyle(isSelected ? activeAccent : .gray)
+                .foregroundStyle(isSelected ? .white : .gray)
                 .background {
                     if isSelected {
                         Capsule()
-                            .fill((tab.accentColor ?? Color(nsColor: .secondarySystemFill)).opacity(0.25))
-                            .shadow(color: (tab.accentColor ?? .clear).opacity(0.4), radius: 8)
+                            .fill(Color(nsColor: .secondarySystemFill).opacity(0.25))
                             .matchedGeometryEffect(id: "capsule", in: animation)
                     } else {
                         Capsule()
@@ -239,7 +184,7 @@ struct TabSelectionView: View {
             select(tab)
         }
         // Only over the tab bar, so swipes over the content still skip tracks
-        // or scroll the shelf and calendar.
+        // or scroll the calendar.
         .background {
             if tabSwipeEnabled {
                 Color.clear
@@ -286,25 +231,10 @@ struct TabSelectionView: View {
     }
 
     private func select(_ tab: TabModel) {
-        if tab.view == .extensionExperience {
-            coordinator.selectedExtensionExperienceID = tab.experienceID
-        }
         coordinator.currentView = tab.view
     }
 
-    private var extensionTabsEnabled: Bool {
-        enableThirdPartyExtensions && enableExtensionNotchExperiences && enableExtensionNotchTabs
-    }
-
-    private var extensionTabPayloads: [ExtensionNotchExperiencePayload] {
-        extensionNotchExperienceManager.activeExperiences.filter { $0.descriptor.tab != nil }
-    }
-
     private func isSelected(_ tab: TabModel) -> Bool {
-        if tab.view == .extensionExperience {
-            return coordinator.currentView == .extensionExperience
-                && coordinator.selectedExtensionExperienceID == tab.experienceID
-        }
         return coordinator.currentView == tab.view
     }
 
@@ -314,11 +244,6 @@ struct TabSelectionView: View {
             return
         }
         guard let first = tabs.first else { return }
-        if first.view == .extensionExperience {
-            coordinator.selectedExtensionExperienceID = first.experienceID
-        } else {
-            coordinator.selectedExtensionExperienceID = nil
-        }
         coordinator.currentView = first.view
     }
 }

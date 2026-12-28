@@ -115,11 +115,12 @@ final class SiriVisibilityMonitor: ObservableObject {
         let intervals: (idle: TimeInterval, active: TimeInterval)
         switch effectiveMode {
         case .highPerformance:
-            intervals = (idle: 0.2, active: 0.03) // ~33Hz active
+            // 仅在锁屏待机时降低巡检频率，Siri 可见后仍保持原响应速度。
+            intervals = (idle: 0.5, active: 0.03) // ~33Hz active
         case .balanced, .automatic:
-            intervals = (idle: 0.5, active: 0.06) // ~16Hz active (Fluid motion)
+            intervals = (idle: 1.0, active: 0.06) // ~16Hz active (Fluid motion)
         case .powerSaver:
-            intervals = (idle: 2.0, active: 0.25) // 4Hz active, 0.5Hz idle
+            intervals = (idle: 4.0, active: 0.25) // 4Hz active, 0.25Hz idle
         }
         
         print("⏱️ [SiriVisibilityMonitor] Mode: \(effectiveMode) (User Pref: \(mode)) -> Intervals: Idle \(intervals.idle)s, Active \(intervals.active)s")

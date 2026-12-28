@@ -80,16 +80,13 @@ class DynamicIslandWindow: NSPanel {
 
 }
 
-/// Whether a notch tab needs the keyboard: text fields, the terminal, the shelf's
-/// Delete and ⌘A, the timer's rename field, extension content, and the home view's
-/// arrow-key seeking when that option is on.
+/// Whether a notch tab needs the keyboard: the home view's arrow-key seeking
+/// when that option is on.
 func notchTabTakesKeyboardInput(_ view: NotchViews, arrowKeySeekEnabled: Bool) -> Bool {
     switch view {
-    case .terminal, .notes, .clipboard, .shelf, .timer, .extensionExperience:
-        return true
     case .home:
         return arrowKeySeekEnabled
-    case .stats, .llmUsage, .colorPicker:
+    case .llmUsage, .colorPicker:
         return false
     }
 }

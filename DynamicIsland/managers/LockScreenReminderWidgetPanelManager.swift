@@ -138,16 +138,13 @@ final class LockScreenReminderWidgetPanelManager {
             originX = screenFrame.midX - (size.width / 2)
         }
         let musicTop = LockScreenPanelManager.shared.latestFrame?.maxY ?? (screenFrame.midY - 32)
-        let timerFrame = LockScreenTimerWidgetPanelManager.shared.latestFrame
 
         let marginAboveMusic: CGFloat = 16
-        let marginAboveTimer: CGFloat = 24
         let marginBelowWeather: CGFloat = 16
 
         let baseLowerBound = musicTop + marginAboveMusic
-        let timerLowerBound = timerFrame.map { $0.maxY + marginAboveTimer }
         let minYFloor = screenFrame.minY + 80
-        let lowerBound = max(timerLowerBound ?? baseLowerBound, minYFloor)
+        let lowerBound = max(baseLowerBound, minYFloor)
 
         let defaultWeatherBottom = screenFrame.midY + (screenFrame.height * 0.14)
         let minimumWeatherBottom = lowerBound + size.height + marginBelowWeather
@@ -156,14 +153,7 @@ final class LockScreenReminderWidgetPanelManager {
         let upperBound = weatherBottom - marginBelowWeather - size.height
         let clampedUpperBound = max(upperBound, lowerBound)
 
-        let prefersTopAlignment = timerFrame != nil
-        var proposedY: CGFloat
-
-        if prefersTopAlignment {
-            proposedY = clampedUpperBound
-        } else {
-            proposedY = (lowerBound + clampedUpperBound) / 2
-        }
+        var proposedY = (lowerBound + clampedUpperBound) / 2
 
         let rawOffset = CGFloat(Defaults[.lockScreenReminderWidgetVerticalOffset])
         let clampedOffset = min(max(rawOffset, -160), 160)

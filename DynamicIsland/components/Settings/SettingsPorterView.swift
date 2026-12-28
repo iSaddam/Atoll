@@ -45,7 +45,7 @@ struct SettingsPorterSection: View {
         } header: {
             Text("Settings backup")
         } footer: {
-            Text("Export your settings to a file you can restore later or on another Mac. API keys, sign-ins, clipboard history and notes are not included.")
+            Text("Export your settings to a file you can restore later or on another Mac. API keys and sign-ins are not included.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

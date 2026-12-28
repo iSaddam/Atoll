@@ -55,7 +55,20 @@ func scrollTargetForTimedEvents(timed: [EventModel], referenceTime: Date) -> Eve
 
 /// Reference time for auto-scroll: current time for today, startOfDay for past/future days.
 func scrollReferenceTime(for date: Date) -> Date {
-    Calendar.current.isDateInToday(date) ? Date() : Calendar.current.startOfDay(for: date)
+    Calendar.gregorianCurrent.isDateInToday(date) ? Date() : Calendar.gregorianCurrent.startOfDay(for: date)
+}
+
+/// 中文界面下去掉日期后的“日”字，并让星期日也不显示“日”。
+private func usesChineseCalendarFormatting(_ locale: Locale = .autoupdatingCurrent) -> Bool {
+    locale.language.languageCode?.identifier == "zh"
+}
+
+private func chineseMonthDayText(for date: Date, calendar: Calendar) -> String {
+    "\(calendar.component(.month, from: date))月\(calendar.component(.day, from: date))"
+}
+
+private func chineseWeekdayText(_ symbol: String) -> String {
+    symbol.replacingOccurrences(of: "日", with: "天")
 }
 
 // MARK: - Compact all-day events strip
@@ -165,6 +178,61 @@ private struct AllDayEventsStrip: View {
     }
 }
 
+/// 公历日期下方的农历、节气、传统节日与法定节假日副标签。
+private struct ChineseCalendarSubtitle: View {
+    let info: ChineseCalendarDayInfo
+    let fontSize: CGFloat
+    var isOnAccent: Bool = false
+    var isDimmed: Bool = false
+
+    var body: some View {
+        HStack(spacing: 2) {
+            if let badge = info.badgeText {
+                Text(badge)
+                    .font(.system(size: max(6, fontSize - 1), weight: .bold))
+                    .foregroundStyle(badgeColor(badge))
+                    .padding(.horizontal, 2)
+                    .padding(.vertical, 0.5)
+                    .background(Capsule().fill(badgeBackground(badge)))
+            }
+            Text(info.displayText)
+                .font(.system(size: fontSize, weight: info.labelStyle == .lunar ? .regular : .semibold))
+                .foregroundStyle(labelColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.55)
+        .opacity(isDimmed ? 0.4 : 1)
+    }
+
+    private var labelColor: Color {
+        if isOnAccent { return .white.opacity(0.95) }
+        switch info.labelStyle {
+        case .holiday:
+            return Color(red: 1.0, green: 0.48, blue: 0.42)
+        case .festival:
+            return Color(red: 1.0, green: 0.67, blue: 0.45)
+        case .solarTerm:
+            return Color(red: 0.48, green: 0.84, blue: 0.72)
+        case .lunar:
+            return Color(white: 0.58)
+        }
+    }
+
+    private func badgeColor(_ badge: String) -> Color {
+        if isOnAccent { return .white.opacity(0.95) }
+        return badge == "休"
+            ? Color(red: 1.0, green: 0.48, blue: 0.42)
+            : Color(red: 0.58, green: 0.75, blue: 1.0)
+    }
+
+    private func badgeBackground(_ badge: String) -> Color {
+        if isOnAccent { return Color.white.opacity(0.18) }
+        return badgeColor(badge).opacity(0.18)
+    }
+}
+
 struct Config: Equatable {
     var past: Int = 7
     var future: Int = 14
@@ -185,6 +253,7 @@ private struct CellWidthKey: PreferenceKey {
 
 struct WheelPicker: View {
     @Binding var selectedDate: Date
+    @Default(.showLunarCalendar) private var showLunarCalendar
     @State private var scrollPosition: Int?
     @State private var haptics: Bool = false
     @State private var byClick: Bool = false
@@ -196,7 +265,11 @@ struct WheelPicker: View {
 
     var body: some View {
         // Calendar/today/selection are resolved once per render rather than per cell.
-        let calendar = Calendar.current
+        let calendar = Calendar.gregorianCurrent
+        let usesChineseFormatting = usesChineseCalendarFormatting()
+        let weekdaySymbols = calendar.shortStandaloneWeekdaySymbols.map {
+            usesChineseFormatting ? chineseWeekdayText($0) : $0
+        }
         let today = calendar.startOfDay(for: Date())
         let startDate = calendar.date(byAdding: .day, value: -config.past, to: today) ?? today
         let selectedDay = calendar.startOfDay(for: selectedDate)
@@ -213,8 +286,19 @@ struct WheelPicker: View {
                     } else {
                         let date = calendar.date(byAdding: .day, value: (index - spacerNum) * max(config.steps, 1), to: startDate) ?? today
                         let day = calendar.startOfDay(for: date)
+                        let weekdayIndex = max(0, calendar.component(.weekday, from: date) - 1)
+                        let weekdayText = weekdaySymbols.indices.contains(weekdayIndex)
+                            ? weekdaySymbols[weekdayIndex]
+                            : ""
+                        let dayNumber = String(calendar.component(.day, from: date))
+                        let info = showLunarCalendar
+                            ? ChineseCalendarSupport.dayInfo(for: date, calendar: calendar)
+                            : nil
                         dateButton(
                             date: date,
+                            info: info,
+                            weekdayText: weekdayText,
+                            dayNumber: dayNumber,
                             isToday: day == today,
                             isSelected: day == selectedDay,
                             id: index,
@@ -286,14 +370,28 @@ struct WheelPicker: View {
         )
     }
 
-    private func dateButton(date: Date, isToday: Bool, isSelected: Bool, id: Int, measuresWidth: Bool, onClick: @escaping () -> Void) -> some View {
+    private func dateButton(
+        date: Date,
+        info: ChineseCalendarDayInfo?,
+        weekdayText: String,
+        dayNumber: String,
+        isToday: Bool,
+        isSelected: Bool,
+        id: Int,
+        measuresWidth: Bool,
+        onClick: @escaping () -> Void
+    ) -> some View {
         Button(action: onClick) {
-            VStack(spacing: 8) {
-                dayText(date: CachedDateFormatter.string(from: date, format: "E"), isToday: isToday, isSelected: isSelected)
-                dateCircle(date: date, isToday: isToday, isSelected: isSelected)
+            VStack(spacing: showLunarCalendar ? 1 : 8) {
+                dayText(date: weekdayText, isToday: isToday, isSelected: isSelected)
+                dateCircle(date: dayNumber, isToday: isToday, isSelected: isSelected)
+                if showLunarCalendar, let info {
+                    ChineseCalendarSubtitle(info: info, fontSize: 7, isOnAccent: isSelected)
+                }
             }
-            .padding(.vertical, 4)
-            .padding(.horizontal, 4)
+            .padding(.vertical, showLunarCalendar ? 1 : 4)
+            .padding(.horizontal, showLunarCalendar ? 1 : 4)
+            .frame(width: showLunarCalendar ? 40 : nil)
             .background(isSelected ? Color.effectiveAccentBackground : Color.clear)
             .cornerRadius(8)
         }
@@ -313,16 +411,16 @@ struct WheelPicker: View {
 
     private func dayText(date: String, isToday: Bool, isSelected: Bool) -> some View {
         Text(date)
-            .font(.caption)
+            .font(showLunarCalendar ? .caption2 : .caption)
             .foregroundColor(isSelected ? .white : Color(white: 0.65))
     }
 
-    private func dateCircle(date: Date, isToday: Bool, isSelected: Bool) -> some View {
+    private func dateCircle(date: String, isToday: Bool, isSelected: Bool) -> some View {
         ZStack {
             Circle()
                 .fill(isToday ? Color.effectiveAccent : .clear)
                 .frame(width: 20, height: 20)
-            Text(date.date)
+            Text(date)
                 .font(.body)
                 .fontWeight(.medium)
                 .foregroundColor(isSelected ? .white : Color(white: isToday ? 0.9 : 0.65))
@@ -335,7 +433,7 @@ struct WheelPicker: View {
         let dateCount = totalDateItems()
         guard (spacerNum..<(spacerNum + dateCount)).contains(newIndex) else { return }
         let date = dateForItemIndex(index: newIndex, spacerNum: spacerNum)
-        if !Calendar.current.isDate(date, inSameDayAs: selectedDate) {
+        if !Calendar.gregorianCurrent.isDate(date, inSameDayAs: selectedDate) {
             selectedDate = date
             if Defaults[.enableHaptics] {
                 haptics.toggle()
@@ -352,7 +450,7 @@ struct WheelPicker: View {
 
     private func indexForDate(_ date: Date) -> Int {
         let spacerNum = config.offset
-        let cal = Calendar.current
+        let cal = Calendar.gregorianCurrent
         let today = cal.startOfDay(for: Date())
         let startDate = cal.startOfDay(for: cal.date(byAdding: .day, value: -config.past, to: today) ?? today)
         let target = cal.startOfDay(for: date)
@@ -362,7 +460,7 @@ struct WheelPicker: View {
     }
 
     private func dateForItemIndex(index: Int, spacerNum: Int) -> Date {
-        let cal = Calendar.current
+        let cal = Calendar.gregorianCurrent
         let today = cal.startOfDay(for: Date())
         let startDate = cal.date(byAdding: .day, value: -config.past, to: today) ?? today
         let stepIndex = index - spacerNum
@@ -383,6 +481,29 @@ struct CalendarView: View {
     @State private var dateExpanded = false
     @Default(.hideAllDayEvents) private var hideAllDayEvents
     @Default(.hideCompletedReminders) private var hideCompletedReminders
+    @Default(.showLunarCalendar) private var showLunarCalendar
+
+    private var calendar: Calendar { Calendar.gregorianCurrent }
+
+    private var usesChineseFormatting: Bool {
+        usesChineseCalendarFormatting()
+    }
+
+    private var collapsedDateText: String {
+        guard usesChineseFormatting else {
+            // Let the locale order the parts ("Sun, Nov 22" / "dim. 22 nov.") and keep one line.
+            return selectedDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).gregorian)
+        }
+        let monthDay = chineseMonthDayText(for: selectedDate, calendar: calendar)
+        let weekdayIndex = max(0, calendar.component(.weekday, from: selectedDate) - 1)
+        let symbols = calendar.shortStandaloneWeekdaySymbols
+        guard symbols.indices.contains(weekdayIndex) else { return monthDay }
+        return "\(monthDay) \(chineseWeekdayText(symbols[weekdayIndex]))"
+    }
+
+    private var selectedDayInfo: ChineseCalendarDayInfo? {
+        showLunarCalendar ? ChineseCalendarSupport.dayInfo(for: selectedDate, calendar: calendar) : nil
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -396,25 +517,29 @@ struct CalendarView: View {
                 // Left label: one compact line when collapsed; month + year when expanded.
                 VStack(alignment: .leading, spacing: 1) {
                     if dateExpanded {
-                        Text(selectedDate.formatted(.dateTime.month(.abbreviated)))
+                        Text(selectedDate.formatted(.dateTime.month(.abbreviated).gregorian))
                             .font(.headline)
                             .fontWeight(.semibold)
                             .foregroundColor(.white)
-                        Text(selectedDate.formatted(.dateTime.year()))
+                            .lineLimit(1)
+                        Text(selectedDate.formatted(.dateTime.year().gregorian))
                             .font(.caption)
                             .fontWeight(.regular)
                             .foregroundColor(Color(white: 0.65))
+                            .lineLimit(1)
                     } else {
-                        // Let the locale order the parts ("Sun, Nov 22" / "dim. 22 nov.") and keep one line.
-                        Text(selectedDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+                        Text(collapsedDateText)
                             .font(.subheadline)
                             .fontWeight(.medium)
                             .foregroundColor(.white)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }
+                    if let info = selectedDayInfo {
+                        ChineseCalendarSubtitle(info: info, fontSize: 8.5)
+                    }
                 }
-                .frame(width: 72, alignment: .leading)
+                .frame(width: 84, alignment: .leading)
 
                 ZStack {
                     WheelPicker(selectedDate: $selectedDate, config: Config())
@@ -497,8 +622,13 @@ struct StandaloneCalendarView: View {
     @Default(.hideCompletedReminders) private var hideCompletedReminders
     @Default(.calendarViewMode) private var mode
     @Default(.showCalendarDatePicker) private var showDatePicker
+    @Default(.showLunarCalendar) private var showLunarCalendar
 
-    private let calendar = Calendar.current
+    private var calendar: Calendar { Calendar.gregorianCurrent }
+
+    private var usesChineseFormatting: Bool {
+        usesChineseCalendarFormatting()
+    }
 
     private var weekdaySymbols: [String] {
         let symbols = calendar.veryShortStandaloneWeekdaySymbols
@@ -507,32 +637,26 @@ struct StandaloneCalendarView: View {
         let firstWeekdayIndex = max(0, min(symbols.count - 1, calendar.firstWeekday - 1))
         var ordered = Array(symbols[firstWeekdayIndex...])
         ordered.append(contentsOf: symbols[..<firstWeekdayIndex])
-        return ordered
+        return ordered.map { usesChineseFormatting ? chineseWeekdayText($0) : $0 }
     }
 
-    /// Column headers above the grid. Week and month always start on the
-    /// locale's first weekday so the fixed S-M-T-W-T-F-S row lines up, but a
-    /// three-day range starts wherever the selection is, so its headers are
-    /// read off the visible days instead.
+    /// Column headers above the grid, aligned to the locale's first weekday.
     private var columnHeaderSymbols: [String] {
-        switch mode {
-        case .month, .week:
-            return weekdaySymbols
-        case .threeDay:
-            let symbols = calendar.veryShortStandaloneWeekdaySymbols
-            return visibleDays.map { day in
-                let index = calendar.component(.weekday, from: day) - 1
-                return symbols.indices.contains(index) ? symbols[index] : ""
-            }
-        }
+        weekdaySymbols
     }
 
     private var monthTitle: String {
-        displayedMonth.formatted(.dateTime.month(.wide))
+        if usesChineseFormatting {
+            return "\(calendar.component(.month, from: displayedMonth))月"
+        }
+        return displayedMonth.formatted(.dateTime.month(.wide).gregorian)
     }
 
     private var yearTitle: String {
-        displayedMonth.formatted(.dateTime.year())
+        if usesChineseFormatting {
+            return "\(calendar.component(.year, from: displayedMonth))年"
+        }
+        return displayedMonth.formatted(.dateTime.year().gregorian)
     }
 
     /// Title for the visible range: a month name for the month grid, and the
@@ -542,10 +666,14 @@ struct StandaloneCalendarView: View {
         switch mode {
         case .month:
             return monthTitle
-        case .week, .threeDay:
+        case .week:
             guard let first = visibleDays.first, let last = visibleDays.last else { return monthTitle }
-            let start = first.formatted(.dateTime.month(.abbreviated).day())
-            let end = last.formatted(.dateTime.month(.abbreviated).day())
+            let start = usesChineseFormatting
+                ? chineseMonthDayText(for: first, calendar: calendar)
+                : first.formatted(.dateTime.month(.abbreviated).day().gregorian)
+            let end = usesChineseFormatting
+                ? chineseMonthDayText(for: last, calendar: calendar)
+                : last.formatted(.dateTime.month(.abbreviated).day().gregorian)
             return "\(start) – \(end)"
         }
     }
@@ -557,19 +685,12 @@ struct StandaloneCalendarView: View {
             return monthDays
         case .week:
             return weekDays
-        case .threeDay:
-            return threeDayDays
         }
     }
 
     private var weekDays: [Date] {
         guard let interval = calendar.dateInterval(of: .weekOfMonth, for: selectedDate) else { return [] }
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: interval.start) }
-    }
-
-    private var threeDayDays: [Date] {
-        let start = calendar.startOfDay(for: selectedDate)
-        return (0..<3).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
     }
 
     private var monthDays: [Date] {
@@ -795,45 +916,70 @@ struct StandaloneCalendarView: View {
     private func dayCell(for day: Date, rowHeight: CGFloat) -> some View {
         // Only the month grid pads its range out to whole weeks, so only it has
         // days that are on screen without being part of what was asked for. A
-        // week or three-day range that straddles a month boundary is showing
-        // every day deliberately, and dimming half of them would read as those
-        // days falling outside the range.
+        // week that straddles a month boundary is showing every day
+        // deliberately, and dimming half of them would read as those days
+        // falling outside the range.
         let isInVisibleRange = mode != .month
             || calendar.isDate(day, equalTo: displayedMonth, toGranularity: .month)
         let isSelected = calendar.isDate(day, inSameDayAs: selectedDate)
         let isToday = calendar.isDateInToday(day)
+        let info = showLunarCalendar ? ChineseCalendarSupport.dayInfo(for: day, calendar: calendar) : nil
         // The selection marker is bounded by the row's height but sized by the
         // date's width, because a two-digit date is wider than it is tall. Fixing
         // a circle's diameter to the row height made "25" overflow its own
         // highlight once month rows got short, while the cell it sits in is far
         // wider than it needs to be. Laying the shape out as the text's
         // background instead lets it hug the date: a Capsule at equal width and
-        // height is a circle, so single digits and the roomier week and three-day
-        // rows keep the round marker they had.
-        let markerHeight = min(28, max(12, rowHeight - 1))
+        // height is a circle, so single digits and the roomier week row keep
+        // the round marker they had.
+        // 开启农历后为第二行留出空间；六行月视图较矮时同步缩小日期字号。
+        let reservedSubtitleHeight: CGFloat = info == nil ? 1 : 11
+        let markerHeight = min(28, max(13, rowHeight - reservedSubtitleHeight))
+        let dayFontSize: CGFloat = (info != nil && mode == .month && rowHeight < 30)
+            ? 12
+            : mode.dayFontSize
 
         return Button {
             withAnimation(.smooth(duration: 0.18)) {
                 selectedDate = day
             }
         } label: {
-            Text(day.formatted(.dateTime.day()))
-                .font(.system(size: mode.dayFontSize, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(dayTextColor(isInVisibleRange: isInVisibleRange, isSelected: isSelected, isToday: isToday))
-                .padding(.horizontal, 4)
-                .frame(minWidth: markerHeight, minHeight: markerHeight)
-                .background {
-                    if isSelected {
-                        Capsule(style: .circular).fill(Color.effectiveAccent)
+            VStack(spacing: 0) {
+                Text(String(calendar.component(.day, from: day)))
+                    .font(.system(size: dayFontSize, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(dayTextColor(isInVisibleRange: isInVisibleRange, isSelected: isSelected, isToday: isToday))
+                    .padding(.horizontal, info == nil ? 4 : 2)
+                    .frame(minWidth: markerHeight, minHeight: markerHeight)
+                    .background {
+                        if isSelected {
+                            Capsule(style: .circular).fill(Color.effectiveAccent)
+                        }
                     }
+                if let info {
+                    ChineseCalendarSubtitle(
+                        info: info,
+                        fontSize: mode == .month ? 7.5 : 9,
+                        isDimmed: !isInVisibleRange
+                    )
+                    .padding(.top, 0.5)
                 }
-                .frame(maxWidth: .infinity, minHeight: rowHeight)
-                .contentShape(Rectangle())
+            }
+            .frame(maxWidth: .infinity, minHeight: rowHeight)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         // Double-clicking a day opens it in the calendar app (#383).
         .simultaneousGesture(TapGesture(count: 2).onEnded { EventModel.openCalendarApp(at: day) })
+        .accessibilityLabel(Text(dayAccessibilityLabel(for: day, info: info)))
         .accessibilityAction(named: Text("Open in Calendar")) { EventModel.openCalendarApp(at: day) }
+    }
+
+    private func dayAccessibilityLabel(for day: Date, info: ChineseCalendarDayInfo?) -> String {
+        let dateText = day.formatted(
+            .dateTime.weekday(.wide).year().month(.wide).day().gregorian
+        )
+        guard let info else { return dateText }
+        return "\(dateText)，\(info.accessibilityText)"
     }
 
     private func dayTextColor(isInVisibleRange: Bool, isSelected: Bool, isToday: Bool) -> Color {
@@ -879,7 +1025,7 @@ struct StandaloneCalendarView: View {
     }
 
     /// Step the visible range by the mode's own unit, so the buttons move a
-    /// month, a week or three days rather than always jumping a month.
+    /// month or a week rather than always jumping a month.
     private func page(by direction: Int) {
         let mode = self.mode
         let base = mode == .month ? displayedMonth : selectedDate
@@ -908,7 +1054,7 @@ struct EmptyEventsView: View {
                 .font(.system(size: 20, weight: .regular))
                 .foregroundColor(Color(white: 0.65))
                 .padding(.bottom, 7)
-            Text(Calendar.current.isDateInToday(selectedDate) ? "No events today" : "No events")
+            Text(Calendar.gregorianCurrent.isDateInToday(selectedDate) ? "No events today" : "No events")
                 .font(.subheadline)
                 .foregroundColor(.white)
             Text("Enjoy your free time!")
@@ -922,7 +1068,9 @@ struct EmptyEventsView: View {
 
 private extension Date {
     var startOfMonth: Date {
-        Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: self)) ?? self
+        Calendar.gregorianCurrent.date(
+            from: Calendar.gregorianCurrent.dateComponents([.year, .month], from: self)
+        ) ?? self
     }
 }
 
@@ -1096,6 +1244,8 @@ private struct StandaloneEventCardList: View {
                 Text(event.start, style: .time)
                     .font(.caption)
                     .foregroundColor(Color(white: 0.75))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
         }
         .padding(.horizontal, 11)
@@ -1145,11 +1295,14 @@ private struct StandaloneEventCardList: View {
                     Text(event.start, style: .time)
                         .font(.caption)
                         .foregroundColor(.white)
+                        .lineLimit(1)
                     Text(event.end, style: .time)
                         .font(.caption2)
                         .foregroundColor(Color(white: 0.65))
+                        .lineLimit(1)
                 }
             }
+            .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 8)
@@ -1158,7 +1311,7 @@ private struct StandaloneEventCardList: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color.white.opacity(0.05))
         )
-        .opacity(event.eventStatus == .ended && Calendar.current.isDateInToday(event.start) ? 0.6 : 1)
+        .opacity(event.eventStatus == .ended && Calendar.gregorianCurrent.isDateInToday(event.start) ? 0.6 : 1)
     }
 }
 
@@ -1349,13 +1502,15 @@ struct EventListView: View {
                                 Text(event.start, style: .time)
                                     .foregroundColor(.white)
                                     .font(.caption)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
                         }
                     }
                     .opacity(
                         isCompleted
                             ? 0.4
-                            : event.start < Date.now && Calendar.current.isDateInToday(event.start)
+                            : event.start < Date.now && Calendar.gregorianCurrent.isDateInToday(event.start)
                                 ? 0.6 : 1.0
                     )
                 }
@@ -1399,15 +1554,18 @@ struct EventListView: View {
                         } else {
                             Text(event.start, style: .time)
                                 .foregroundColor(.white)
+                                .lineLimit(1)
                             Text(event.end, style: .time)
                                 .foregroundColor(Color(white: 0.65))
+                                .lineLimit(1)
                         }
                     }
                     .font(.caption)
-                    .frame(minWidth: 44, alignment: .trailing)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: 48, alignment: .trailing)
                 }
                 .opacity(
-                    event.eventStatus == .ended && Calendar.current.isDateInToday(event.start)
+                    event.eventStatus == .ended && Calendar.gregorianCurrent.isDateInToday(event.start)
                         ? 0.6 : 1.0)
             )
         }

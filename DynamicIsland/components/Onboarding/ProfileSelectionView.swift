@@ -36,7 +36,7 @@ struct ProfileSelectionView: View {
             id: "developer",
             name: String(localized: "Developer"),
             icon: "terminal.fill",
-            description: String(localized: "Code and debug with color picker, stats monitoring, and screen assistant."),
+            description: String(localized: "Code and debug with color picker."),
             gradient: [Color.blue, Color.purple]
         ),
         UserProfile(
@@ -57,7 +57,7 @@ struct ProfileSelectionView: View {
             id: "student",
             name: String(localized: "Student"),
             icon: "book.fill",
-            description: String(localized: "Stay organized with calendar, timer, and battery monitoring."),
+            description: String(localized: "Stay organized with calendar and battery monitoring."),
             gradient: [Color.indigo, Color.cyan]
         )
     ]
@@ -163,17 +163,10 @@ struct ProfileCard: View {
 func applyProfileSettings(_ profiles: Set<String>) {
     let wasMinimalistic = Defaults[.enableMinimalisticUI]
 
-    // Clipboard is ALWAYS enabled (per user request)
-    Defaults[.enableClipboardManager] = true
-    
     // Developer Profile Settings
     let isDeveloper = profiles.contains("developer")
     if isDeveloper {
         Defaults[.enableColorPickerFeature] = true
-        Defaults[.enableStatsFeature] = true
-        Defaults[.enableTerminalFeature] = true
-        Defaults[.enableTimerFeature] = true
-        Defaults[.enableScreenAssistant] = true
         Defaults[.showMirror] = false
         Defaults[.enableMinimalisticUI] = false
     }
@@ -185,10 +178,7 @@ func applyProfileSettings(_ profiles: Set<String>) {
         Defaults[.showMirror] = true
         Defaults[.lightingEffect] = true
         Defaults[.inlineHUD] = true
-        Defaults[.enableStatsFeature] = false
-        Defaults[.enableTimerFeature] = false
         Defaults[.enableMinimalisticUI] = false
-        Defaults[.enableScreenAssistant] = false
     }
     
     // Light Use Profile Settings
@@ -197,23 +187,17 @@ func applyProfileSettings(_ profiles: Set<String>) {
         Defaults[.enableMinimalisticUI] = true
         Defaults[.enableColorPickerFeature] = false
         Defaults[.showMirror] = false
-        Defaults[.enableStatsFeature] = false
-        Defaults[.enableTimerFeature] = true
         Defaults[.inlineHUD] = true
-        Defaults[.enableScreenAssistant] = false
         Defaults[.enableLyrics] = false
     }
     
     // Student Profile Settings
     let isStudent = profiles.contains("student")
     if isStudent {
-        Defaults[.enableTimerFeature] = true
         Defaults[.showCalendar] = true
         Defaults[.enableColorPickerFeature] = false
         Defaults[.showMirror] = false
-        Defaults[.enableStatsFeature] = false
         Defaults[.enableMinimalisticUI] = false
-        Defaults[.enableScreenAssistant] = false
     }
     
     // If Light Use is NOT selected but others are, ensure minimalistic is OFF

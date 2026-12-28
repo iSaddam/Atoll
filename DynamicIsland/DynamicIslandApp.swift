@@ -42,9 +42,6 @@ struct DynamicNotchApp: App {
         updaterController = SPUStandardUpdaterController(
             startingUpdater: !AppRuntimeEnvironment.isUITesting,
             updaterDelegate: updaterDelegate, userDriverDelegate: nil)
-
-        // Initialize the settings window controller with the updater controller
-        SettingsWindowController.shared.setUpdaterController(updaterController)
     }
 
     var body: some Scene {
@@ -107,7 +104,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     let vm: DynamicIslandViewModel = .init()
     @ObservedObject var coordinator = DynamicIslandViewCoordinator.shared
     var whatsNewWindow: NSWindow?
-    var timer: Timer?
     let calendarManager = CalendarManager.shared
     let webcamManager = WebcamManager.shared
     let dndManager = DoNotDisturbManager.shared  // NEW: DND detection
@@ -117,9 +113,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     let downloadManager = DownloadManager.shared  // NEW: browser downloads detection
     let lockScreenPanelManager = LockScreenPanelManager.shared  // NEW: Lock screen music panel
     let mediaControlsStateCoordinator = MediaControlsStateCoordinator.shared
-    let systemTimerBridge = SystemTimerBridge.shared
-    let extensionXPCServiceHost = ExtensionXPCServiceHost.shared
-    let extensionRPCServer = ExtensionRPCServer.shared
     var closeNotchWorkItem: DispatchWorkItem?
     private var previousScreens: [NSScreen]?
     private var onboardingWindowController: NSWindowController?
@@ -167,29 +160,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         installTopMenuItemsIfNeeded()
     }
 
-    func application(_ application: NSApplication, open urls: [URL]) {
-        _ = handleIncomingShelfURLs(urls)
-    }
-
-    func application(_ sender: NSApplication, openFile filename: String) -> Bool {
-        handleIncomingShelfURLs([URL(fileURLWithPath: filename)])
-    }
-
-    private func handleIncomingShelfURLs(_ urls: [URL]) -> Bool {
-        let fileURLs = urls.filter(\.isFileURL)
-        guard !fileURLs.isEmpty else { return false }
-
-        Task { @MainActor [weak self] in
-            let items = await ShelfDropService.items(from: fileURLs)
-            guard !items.isEmpty else { return }
-
-            ShelfStateViewModel.shared.add(items)
-            self?.coordinator.currentView = .shelf
-        }
-
-        return true
-    }
-    
     /// Setup observers for music player state changes to restart AudioTap capture
     private func setupAudioTapMusicObservers() {
         // Registration is additive and this runs again every time the waveform setting is
@@ -282,16 +252,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        let userInfo: [String: Any] = [
-            AtollDistributedNotifications.UserInfoKey.sourcePID: NSNumber(value: ProcessInfo.processInfo.processIdentifier)
-        ]
-        DistributedNotificationCenter.default().postNotificationName(
-            AtollDistributedNotifications.didBecomeIdle,
-            object: nil,
-            userInfo: userInfo,
-            deliverImmediately: true
-        )
-
         // Guarantee the native OSD is usable after we exit: if we were
         // suppressing it, OSDUIHelper is SIGSTOP-frozen and the async restore in
         // enableSystemHUD() would not finish before the process dies. Resume it
@@ -307,8 +267,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         windowSizeUpdateWorkItem?.cancel()
         screenConfigurationWorkItem?.cancel()
         NotificationCenter.default.removeObserver(self)
-        extensionXPCServiceHost.stop()
-        extensionRPCServer.stop()
         networkConnectivityManager.stopMonitoring()
         
         // Stop AudioTap capture
@@ -320,7 +278,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         terminateLogStreamChildren()
     }
 
-    /// The Bluetooth, system timer and Focus managers each tail the unified log
+    /// The Bluetooth and Focus managers each tail the unified log
     /// with a `/usr/bin/log stream` child that nothing stops at quit, so it
     /// keeps running after Atoll exits. End every such child we spawned.
     private func terminateLogStreamChildren() {
@@ -546,7 +504,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                                       Defaults[.enableSneakPeek] &&
                                       (
                                           coordinator.expandingView.show &&
-                                          (coordinator.expandingView.type == .music || coordinator.expandingView.type == .timer) &&
+                                          coordinator.expandingView.type == .music &&
                                           Defaults[.sneakPeekStyles] == .inline ||
                                           airPodsListeningModeSneakActive
                                       )
@@ -561,7 +519,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 isMinimalistic: Defaults[.enableMinimalisticUI]
             )
             // The hosting view no longer grows the window (`sizingOptions = []`), so a window
-            // smaller than the normal one clipped the music/timer wings, hover growth and shadow.
+            // smaller than the normal one clipped the music wings, hover growth and shadow.
             let standardSize = standardNotchWindowSize()
             return CGSize(
                 width: max(inlineSize.width, standardSize.width),
@@ -623,7 +581,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             from: baseSize,
             view: coordinator.currentView,
             isNotchOpen: true,
-            statsSecondRowProgress: coordinator.statsSecondRowExpansion,
             // One size serves every window, so make room for the tallest header.
             closedNotchHeight: ([vm] + Array(viewModels.values)).map(\.effectiveClosedNotchHeight).max() ?? 0
         )
@@ -740,20 +697,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let userInfo: [String: Any] = [
-            AtollDistributedNotifications.UserInfoKey.sourcePID: NSNumber(value: ProcessInfo.processInfo.processIdentifier)
-        ]
-        DistributedNotificationCenter.default().postNotificationName(
-            AtollDistributedNotifications.didBecomeActive,
-            object: nil,
-            userInfo: userInfo,
-            deliverImmediately: true
-        )
-
         LockScreenLiveActivityWindowManager.shared.configure(viewModel: vm)
         LockScreenManager.shared.configure(viewModel: vm)
-        extensionXPCServiceHost.start()
-        extensionRPCServer.start()
         
         // Migrate legacy progress bar settings
         Defaults.Keys.migrateProgressBarStyle()
@@ -761,8 +706,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Defaults.Keys.migrateMusicControlSlots()
         Defaults.Keys.migrateCapsLockTintMode()
         Defaults.Keys.migrateThirdPartyDDCIntegration()
-        Defaults.Keys.migrateAIProviderKeysToKeychain()
-        Defaults.Keys.migrateClipboardShortcutToV()
+        LegacyFeatureDataCleanup.performIfNeeded()
 
         Defaults.publisher(.enableThirdPartyDDCIntegration, options: [])
             .receive(on: DispatchQueue.main)
@@ -799,14 +743,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Setup Lunar integration
         LunarManager.shared.configure(coordinator: coordinator)
-
-        // Bring up the clipboard provider router so it can detect an external clipboard
-        // app (Maccy) and keep Atoll's own polling in step with the user's choice.
-        ClipboardProviderManager.shared.refreshDetectionStatus()
-        
-        // Honour "Save History Across Restarts" before anything can read the
-        // stored history back.
-        ClipboardManager.purgeStoredHistoryIfPersistenceDisabled()
 
         // Setup ScreenRecording Manager
         if Defaults[.enableScreenRecordingDetection] && !AppRuntimeEnvironment.isUITesting {
@@ -876,56 +812,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
-        coordinator.$notesLayoutState
-            .removeDuplicates()
-            .sink { [weak self] _ in
-                self?.updateWindowSizeIfNeeded()
-            }
-            .store(in: &cancellables)
-
-        // The timer tab's height follows its presets and whether a timer is
-        // running. Both publishers fire before the value changes, so resize on
-        // the next turn of the run loop.
-        let timerTabHeightInputs: [AnyPublisher<Void, Never>] = [
-            TimerManager.shared.$isTimerActive.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            Defaults.publisher(.showTimerPresetsInNotchTab, options: []).map { _ in () }.eraseToAnyPublisher(),
-            Defaults.publisher(.timerPresets, options: []).map { _ in () }.eraseToAnyPublisher(),
-            Defaults.publisher(.timerInputStyle, options: []).map { _ in () }.eraseToAnyPublisher()
-        ]
-        Publishers.MergeMany(timerTabHeightInputs)
-            .sink { [weak self] _ in
-                DispatchQueue.main.async {
-                    guard self?.coordinator.currentView == .timer else { return }
-                    self?.updateWindowSizeForTabSwitch()
-                }
-            }
-            .store(in: &cancellables)
-        
-        // Observe stats settings changes - use debounced updates
-        Defaults.publisher(.enableStatsFeature, options: []).sink { [weak self] _ in
-            self?.debouncedUpdateWindowSize()
-        }.store(in: &cancellables)
-        
-        Defaults.publisher(.showCpuGraph, options: []).sink { [weak self] _ in
-            self?.debouncedUpdateWindowSize()
-        }.store(in: &cancellables)
-        
-        Defaults.publisher(.showMemoryGraph, options: []).sink { [weak self] _ in
-            self?.debouncedUpdateWindowSize()
-        }.store(in: &cancellables)
-        
-        Defaults.publisher(.showGpuGraph, options: []).sink { [weak self] _ in
-            self?.debouncedUpdateWindowSize()
-        }.store(in: &cancellables)
-        
-        Defaults.publisher(.showNetworkGraph, options: []).sink { [weak self] _ in
-            self?.debouncedUpdateWindowSize()
-        }.store(in: &cancellables)
-        
-        Defaults.publisher(.showDiskGraph, options: []).sink { [weak self] _ in
-            self?.debouncedUpdateWindowSize()
-        }.store(in: &cancellables)
-
         // The calendar's view mode decides the notch height. Applied through the
         // tab-switch path, which resizes at once and without animating: this is
         // the direct response to a click, and the content and vm.notchSize both
@@ -946,26 +832,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.debouncedUpdateWindowSize()
         }.store(in: &cancellables)
 
-        // Observe terminal settings changes
-        Defaults.publisher(.enableTerminalFeature, options: []).sink { [weak self] _ in
-            self?.debouncedUpdateWindowSize()
-        }.store(in: &cancellables)
-
-        Defaults.publisher(.terminalMaxHeightFraction, options: []).sink { [weak self] _ in
-            self?.debouncedUpdateWindowSize()
-        }.store(in: &cancellables)
-
         MemoryUsageMonitor.shared.startMonitoring()
 
         ReminderLiveActivityManager.shared.$activeWindowReminders
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.debouncedUpdateWindowSize()
-            }
-            .store(in: &cancellables)
-
-        TimerManager.shared.$activeSource
-            .combineLatest(TimerManager.shared.$isTimerActive)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.debouncedUpdateWindowSize()
@@ -980,25 +849,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }.store(in: &cancellables)
 
-        Defaults.publisher(.enableTimerFeature, options: []).sink { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.updateFeatureShortcutAvailability()
-            }
-        }.store(in: &cancellables)
-
-        Defaults.publisher(.enableClipboardManager, options: []).sink { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.updateFeatureShortcutAvailability()
-            }
-        }.store(in: &cancellables)
-
         Defaults.publisher(.enableColorPickerFeature, options: []).sink { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.updateFeatureShortcutAvailability()
-            }
-        }.store(in: &cancellables)
-
-        Defaults.publisher(.enableScreenAssistant, options: []).sink { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.updateFeatureShortcutAvailability()
             }
@@ -1187,11 +1038,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 await LockScreenWeatherManager.shared.refresh(force: true)
             }
         }
-
-        // Warm up the lock screen timer widget manager so it can observe timer/default
-        // changes immediately instead of waiting for the first lock event.
-        let timerWidgetManager = LockScreenTimerWidgetManager.shared
-        timerWidgetManager.handleLockStateChange(isLocked: LockScreenManager.shared.currentLockStatus)
 
     }
 
@@ -1465,9 +1311,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // Cancel the auto-close armed by `toggleNotchOpen`. Switching to the clipboard tab
-    // from the header only changes `coordinator.currentView`, so without this the notch
-    // can close mid-copy/drag a few seconds after it was opened.
+    // Cancel the auto-close armed by `toggleNotchOpen`.
     func cancelPendingNotchAutoClose() {
         closeNotchWorkItem?.cancel()
         closeNotchWorkItem = nil
@@ -1476,74 +1320,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func registerOptionalShortcutHandlers() {
         guard !optionalShortcutHandlersRegistered else { return }
         optionalShortcutHandlersRegistered = true
-
-        KeyboardShortcuts.onKeyDown(for: .startDemoTimer) {
-            guard Defaults[.enableShortcuts], Defaults[.enableTimerFeature] else { return }
-            TimerManager.shared.startDemoTimer(duration: 300)
-        }
-
-        KeyboardShortcuts.onKeyDown(for: .clipboardHistoryPanel) { [weak self] in
-            guard let self else { return }
-            guard Defaults[.enableShortcuts], Defaults[.enableClipboardManager] else { return }
-
-            // An external clipboard app owns the feature: hand the shortcut to it and
-            // skip Atoll's own history entirely.
-            if ClipboardProviderManager.handleClipboardTrigger() { return }
-
-            if !ClipboardManager.shared.isMonitoring {
-                ClipboardManager.shared.startMonitoring()
-            }
-
-            switch Defaults[.clipboardDisplayMode] {
-            case .panel:
-                ClipboardPanelManager.shared.toggleClipboardPanel()
-            case .popover:
-                if vm.notchState == .closed {
-                    vm.open()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        NotificationCenter.default.post(name: NSNotification.Name("ToggleClipboardPopover"), object: nil)
-                    }
-                } else {
-                    NotificationCenter.default.post(name: NSNotification.Name("ToggleClipboardPopover"), object: nil)
-                }
-            case .separateTab:
-                if vm.notchState == .closed {
-                    vm.open(target: .notes)
-                } else {
-                    if coordinator.currentView == .notes {
-                        vm.close()
-                    } else {
-                        coordinator.currentView = .notes
-                    }
-                }
-            case .notchTab:
-                // Act on the notch under the cursor, matching toggleNotchOpen: with
-                // showOnAllDisplays the rendered windows use viewModels[screen], so mutating
-                // the primary vm could flip currentView without opening a visible notch.
-                var activeVM = vm
-                if Defaults[.showOnAllDisplays] {
-                    let mouseLocation = NSEvent.mouseLocation
-                    for screen in NSScreen.screens where screen.frame.contains(mouseLocation) {
-                        if let screenViewModel = viewModels[screen] {
-                            activeVM = screenViewModel
-                            break
-                        }
-                    }
-                }
-                // Cancel any pending auto-close armed by toggleNotchOpen, so it can't fire
-                // and close the notch a few seconds after this shortcut opens/switches to it.
-                cancelPendingNotchAutoClose()
-                if activeVM.notchState == .closed {
-                    activeVM.open(target: .clipboard)
-                } else {
-                    if coordinator.currentView == .clipboard {
-                        activeVM.close()
-                    } else {
-                        coordinator.currentView = .clipboard
-                    }
-                }
-            }
-        }
 
         KeyboardShortcuts.onKeyDown(for: .colorPickerPanel) {
             guard Defaults[.enableShortcuts], Defaults[.enableColorPickerFeature] else { return }
@@ -1555,54 +1331,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             CaffeinateManager.shared.toggle()
         }
 
-        KeyboardShortcuts.onKeyDown(for: .toggleTerminalTab) { [weak self] in
-            guard let self else { return }
-            guard Defaults[.enableShortcuts], Defaults[.enableTerminalFeature] else { return }
-
-            // A popped-out terminal lives in its own window; bring that forward.
-            if TerminalManager.shared.isPoppedOut {
-                TerminalManager.shared.popOut()
-                return
-            }
-
-            if vm.notchState == .closed {
-                closeNotchWorkItem?.cancel()
-                closeNotchWorkItem = nil
-                vm.open(target: .terminal)
-                TerminalManager.shared.refreshTerminalAppearanceIfNeeded()
-                TerminalManager.shared.focusTerminalIfPossible()
-                TerminalManager.shared.refreshTerminalAppearanceIfNeeded()
-            } else {
-                if coordinator.currentView == .terminal {
-                    coordinator.suppressHoverOpen()
-                    TerminalManager.shared.resignTerminalFirstResponderIfNeeded()
-                    vm.close()
-                } else {
-                    closeNotchWorkItem?.cancel()
-                    closeNotchWorkItem = nil
-                    coordinator.currentView = .terminal
-                    TerminalManager.shared.refreshTerminalAppearanceIfNeeded()
-                    TerminalManager.shared.focusTerminalIfPossible()
-                    TerminalManager.shared.refreshTerminalAppearanceIfNeeded()
-                }
-            }
-        }
-
-        KeyboardShortcuts.onKeyDown(for: .screenAssistantPanel) {
-            guard Defaults[.enableShortcuts], Defaults[.enableScreenAssistant] else { return }
-
-            ScreenAssistantPanelManager.shared.toggleScreenAssistantPanel()
-        }
     }
 
     @MainActor
     private func updateFeatureShortcutAvailability() {
-        updateShortcut(.startDemoTimer, isEnabled: Defaults[.enableShortcuts] && Defaults[.enableTimerFeature])
-        // An external clipboard app owns the clipboard hotkey while it is selected.
-        ClipboardProviderManager.shared.syncShortcutRegistration()
         updateShortcut(.colorPickerPanel, isEnabled: Defaults[.enableShortcuts] && Defaults[.enableColorPickerFeature])
-        updateShortcut(.screenAssistantPanel, isEnabled: Defaults[.enableShortcuts] && Defaults[.enableScreenAssistant])
-        updateShortcut(.toggleTerminalTab, isEnabled: Defaults[.enableShortcuts] && Defaults[.enableTerminalFeature])
         updateShortcut(.toggleCaffeinate, isEnabled: Defaults[.enableShortcuts] && Defaults[.enableCaffeinate])
     }
 

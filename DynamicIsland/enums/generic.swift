@@ -72,43 +72,16 @@ public enum NotchState {
 
 public enum NotchViews {
     case home
-    case shelf
-    case timer
-    case stats
     case llmUsage
     case colorPicker
-    case notes
-    case clipboard
-    case terminal
-    case extensionExperience
-}
-
-enum NotesLayoutState: Equatable {
-    case list
-    case split
-    case editor
-
-    var preferredHeight: CGFloat {
-        switch self {
-        case .list:
-            return 240
-        case .split:
-            return 260
-        case .editor:
-            return 320
-        }
-    }
 }
 
 enum SettingsEnum {
     case general
-    case about
     case charge
     case download
     case mediaPlayback
     case hud
-    case shelf
-    case extensions
 }
 
 enum DownloadIndicatorStyle: String, Defaults.Serializable {
@@ -194,22 +167,6 @@ enum LockScreenGlassCustomizationMode: String, CaseIterable, Defaults.Serializab
                 return String(localized: "Standard")
             case .customLiquid:
                 return String(localized: "Custom Liquid")
-        }
-    }
-}
-
-enum LockScreenTimerSurfaceMode: String, CaseIterable, Defaults.Serializable, Identifiable {
-    case classic = "Classic"
-    case glass = "Glass"
-
-    var id: String { rawValue }
-    
-    var localizedName: String {
-        switch self {
-        case .classic:
-            return String(localized: "Classic")
-        case .glass:
-            return String(localized: "Glass")
         }
     }
 }
@@ -373,18 +330,4 @@ enum LockScreenWidgetAppearance: String, CaseIterable, Defaults.Serializable, Id
 
     /// When true, widgets use light (white) glyphs.
     var usesLightGlyphs: Bool { self == .dark }
-}
-
-enum TimerInputStyle: String, CaseIterable, Defaults.Serializable, Identifiable {
-    case ruler = "Ruler"
-    case manual = "Manual"
-    
-    var id: String { rawValue }
-    
-    var displayName: String {
-        switch self {
-        case .ruler: return String(localized: "Ruler")
-        case .manual: return String(localized: "Manual")
-        }
-    }
 }

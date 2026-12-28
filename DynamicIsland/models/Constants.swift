@@ -22,7 +22,6 @@
 
 import SwiftUI
 import Defaults
-import KeyboardShortcuts
 import Lottie
 import Foundation
 
@@ -176,120 +175,6 @@ enum TabBarPosition: String, CaseIterable, Codable, Defaults.Serializable {
     }
 }
 
-// MARK: - Extension Authorization Models
-
-enum ExtensionPermissionScope: String, CaseIterable, Codable, Defaults.Serializable {
-    case liveActivities
-    case lockScreenWidgets
-    case notchExperiences
-    case fileSharing
-
-    var displayName: String {
-        switch self {
-        case .liveActivities: return String(localized: "Live Activities")
-        case .lockScreenWidgets: return String(localized: "Lock Screen Widgets")
-        case .notchExperiences: return String(localized: "Notch Experiences")
-        case .fileSharing: return String(localized: "File Sharing")
-        }
-    }
-}
-
-enum ExtensionAuthorizationStatus: String, CaseIterable, Codable, Defaults.Serializable {
-    case pending
-    case authorized
-    case denied
-    case revoked
-
-    var isActive: Bool {
-        switch self {
-        case .authorized: return true
-        case .pending, .denied, .revoked: return false
-        }
-    }
-}
-
-struct ExtensionAuthorizationEntry: Codable, Defaults.Serializable, Identifiable, Hashable {
-    let bundleIdentifier: String
-    var appName: String
-    var status: ExtensionAuthorizationStatus
-    var allowedScopes: Set<ExtensionPermissionScope>
-    var requestedAt: Date
-    var grantedAt: Date?
-    var lastActivityAt: Date?
-    var lastDeniedReason: String?
-    var notes: String?
-
-    var id: String { bundleIdentifier }
-
-    init(
-        bundleIdentifier: String,
-        appName: String,
-        status: ExtensionAuthorizationStatus,
-        allowedScopes: Set<ExtensionPermissionScope> = Set(ExtensionPermissionScope.allCases),
-        requestedAt: Date = .now,
-        grantedAt: Date? = nil,
-        lastActivityAt: Date? = nil,
-        lastDeniedReason: String? = nil,
-        notes: String? = nil
-    ) {
-        self.bundleIdentifier = bundleIdentifier
-        self.appName = appName
-        self.status = status
-        self.allowedScopes = allowedScopes
-        self.requestedAt = requestedAt
-        self.grantedAt = grantedAt
-        self.lastActivityAt = lastActivityAt
-        self.lastDeniedReason = lastDeniedReason
-        self.notes = notes
-    }
-
-    var isAuthorized: Bool { status.isActive }
-}
-
-struct ExtensionRateLimitRecord: Codable, Defaults.Serializable, Hashable, Identifiable {
-    let bundleIdentifier: String
-    var activityTimestamps: [Date]
-    var widgetTimestamps: [Date]
-    var notchExperienceTimestamps: [Date]
-
-    var id: String { bundleIdentifier }
-
-    init(
-        bundleIdentifier: String,
-        activityTimestamps: [Date] = [],
-        widgetTimestamps: [Date] = [],
-        notchExperienceTimestamps: [Date] = []
-    ) {
-        self.bundleIdentifier = bundleIdentifier
-        self.activityTimestamps = activityTimestamps
-        self.widgetTimestamps = widgetTimestamps
-        self.notchExperienceTimestamps = notchExperienceTimestamps
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case bundleIdentifier
-        case activityTimestamps
-        case widgetTimestamps
-        case notchExperienceTimestamps
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        bundleIdentifier = try container.decode(String.self, forKey: .bundleIdentifier)
-        activityTimestamps = try container.decodeIfPresent([Date].self, forKey: .activityTimestamps) ?? []
-        widgetTimestamps = try container.decodeIfPresent([Date].self, forKey: .widgetTimestamps) ?? []
-        notchExperienceTimestamps = try container.decodeIfPresent([Date].self, forKey: .notchExperienceTimestamps) ?? []
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(bundleIdentifier, forKey: .bundleIdentifier)
-        try container.encode(activityTimestamps, forKey: .activityTimestamps)
-        try container.encode(widgetTimestamps, forKey: .widgetTimestamps)
-        try container.encode(notchExperienceTimestamps, forKey: .notchExperienceTimestamps)
-    }
-}
-
 enum CalendarSelectionState: Codable, Defaults.Serializable {
     case all
     case selected(Set<String>)
@@ -339,78 +224,6 @@ enum ThirdPartyCalendarApp: String, CaseIterable, Codable, Defaults.Serializable
         switch self {
         case .fantastical: return .red
         case .notionCalendar: return .blue
-        }
-    }
-}
-
-enum ClipboardDisplayMode: String, CaseIterable, Codable, Defaults.Serializable {
-    case popover = "popover"     // Traditional popover attached to button
-    case panel = "panel"         // Floating panel near notch
-    case separateTab = "separateTab" // Separate tab in Dynamic Island (merges with Notes)
-    case notchTab = "notchTab"   // Dedicated clipboard tab inside the notch (draggable items)
-
-    var displayName: String {
-        switch self {
-        case .popover: return String(localized: "Popover")
-        case .panel: return String(localized: "Panel")
-        case .separateTab: return String(localized: "Separate Tab")
-        case .notchTab: return String(localized: "Notch Tab")
-        }
-    }
-    
-    var description: String {
-        switch self {
-        case .popover: return "Shows clipboard as a dropdown attached to the clipboard button"
-        case .panel: return "Shows clipboard in a floating panel near the notch"
-        case .separateTab: return "Shows copied items in a separate tab within the Dynamic Island (merges with Notes if enabled)"
-        case .notchTab: return "Shows copied items in a dedicated clipboard tab inside the notch; drag items straight out to other apps"
-        }
-    }
-}
-
-/// Which app backs Atoll's clipboard history.
-///
-/// Atoll ships its own manager and stays the default, but people who already live in a
-/// dedicated clipboard app can hand the feature over to it: every clipboard trigger
-/// (notch button, keyboard shortcut) then opens that app instead of Atoll's own UI.
-enum ClipboardProvider: String, CaseIterable, Codable, Defaults.Serializable, Identifiable {
-    case builtIn = "builtIn"
-    case maccy = "maccy"
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .builtIn: return String(localized: "Atoll (built-in)")
-        case .maccy: return "Maccy"
-        }
-    }
-
-    /// True for anything that isn't Atoll's own clipboard manager.
-    var isExternal: Bool { self != .builtIn }
-
-    /// Bundle identifiers to try when detecting the app and looking up its icon.
-    var bundleIdentifiers: [String] {
-        switch self {
-        case .builtIn: return []
-        case .maccy: return ["org.p0deje.Maccy"]
-        }
-    }
-
-    /// Where to send the user when the app isn't installed yet.
-    var downloadURL: URL? {
-        switch self {
-        case .builtIn: return nil
-        case .maccy: return URL(string: "https://maccy.app")
-        }
-    }
-
-    var description: String {
-        switch self {
-        case .builtIn:
-            return String(localized: "Atoll keeps its own clipboard history and shows it in the notch.")
-        case .maccy:
-            return String(localized: "Maccy handles the clipboard. Atoll's own history and clipboard shortcut are turned off.")
         }
     }
 }
@@ -733,34 +546,6 @@ enum MusicSkipBehavior: String, CaseIterable, Identifiable, Defaults.Serializabl
     }
 }
 
-enum TimerIconColorMode: String, CaseIterable, Identifiable, Defaults.Serializable {
-    case adaptive = "Adaptive"
-    case solid = "Solid"
-    
-    var id: String { rawValue }
-    
-    var displayName: String {
-        switch self {
-        case .adaptive: return String(localized:"Adaptive gradient")
-        case .solid: return String(localized:"Solid colour")
-        }
-    }
-}
-
-enum TimerProgressStyle: String, CaseIterable, Identifiable, Defaults.Serializable {
-    case bar = "Bar"
-    case ring = "Ring"
-    
-    var id: String { rawValue }
-    
-    var localizedName: String {
-        switch self {
-        case .bar: return String(localized:"Bar")
-        case .ring: return String(localized:"Ring")
-        }
-    }
-}
-
 enum CaffeinateDuration: String, CaseIterable, Identifiable, Defaults.Serializable {
     case indefinite = "indefinite"
     case fifteenMinutes = "fifteenMinutes"
@@ -857,186 +642,6 @@ enum ReminderPresentationStyle: String, CaseIterable, Identifiable, Defaults.Ser
     }
 }
 
-// AI Model types for screen assistant
-enum AIModelProvider: String, CaseIterable, Identifiable, Defaults.Serializable {
-    case gemini = "Gemini"
-    case openai = "OpenAI GPT"
-    case claude = "Claude"
-    case local = "Local Model"
-    case groq = "Groq"
-    
-    var id: String { self.rawValue }
-    
-    var displayName: String {
-        self == .local ? String(localized: "Local Model") : rawValue
-    }
-    
-    var description: String {
-        switch self {
-        case .gemini: return String(localized: "Google's Gemini AI with multimodal capabilities")
-        case .openai: return String(localized: "OpenAI's GPT models with advanced reasoning")
-        case .claude: return String(localized: "Anthropic's Claude with strong analytical skills")
-        case .local: return String(localized: "Local AI model (Ollama or similar)")
-        case .groq: return String(localized: "Groq's fast inference for OpenAI-compatible models")
-        }
-    }
-    
-    var supportedModels: [AIModel] {
-        switch self {
-        case .gemini:
-            return [
-                // Gemini 2.5 Models (Latest)
-                AIModel(id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", supportsThinking: true),
-                AIModel(id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", supportsThinking: true),
-                AIModel(id: "gemini-2.5-flash-lite", name: "Gemini 2.5 Flash-Lite", supportsThinking: false),
-                AIModel(id: "gemini-2.5-flash-live", name: "Gemini 2.5 Flash Live", supportsThinking: false),
-                AIModel(id: "gemini-2.5-flash-native-audio", name: "Gemini 2.5 Flash Native Audio", supportsThinking: true),
-                
-                // Gemini 2.0 Models
-                AIModel(id: "gemini-2.0-flash", name: "Gemini 2.0 Flash", supportsThinking: false),
-                AIModel(id: "gemini-2.0-flash-lite", name: "Gemini 2.0 Flash-Lite", supportsThinking: false),
-                AIModel(id: "gemini-2.0-flash-live", name: "Gemini 2.0 Flash Live", supportsThinking: false),
-                
-                // Legacy 1.5 Models (for compatibility)
-                AIModel(id: "gemini-1.5-pro", name: "Gemini 1.5 Pro", supportsThinking: false),
-                AIModel(id: "gemini-1.5-flash", name: "Gemini 1.5 Flash", supportsThinking: false)
-            ]
-        case .openai:
-            return [
-                AIModel(id: "gpt-4o", name: "GPT-4o", supportsThinking: false),
-                AIModel(id: "gpt-4o-mini", name: "GPT-4o Mini", supportsThinking: false),
-                AIModel(id: "o1-preview", name: "o1 Preview", supportsThinking: true),
-                AIModel(id: "o1-mini", name: "o1 Mini", supportsThinking: true)
-            ]
-        case .claude:
-            return [
-                AIModel(id: "claude-3-5-sonnet", name: "Claude 3.5 Sonnet", supportsThinking: false),
-                AIModel(id: "claude-3-haiku", name: "Claude 3 Haiku", supportsThinking: false)
-            ]
-        case .local:
-            return [
-                AIModel(id: "llama3.2", name: "Llama 3.2", supportsThinking: false),
-                AIModel(id: "qwen2.5", name: "Qwen 2.5", supportsThinking: false)
-            ]
-        case .groq:
-            return [
-                AIModel(id: "llama-3.3-70b-versatile", name: "Llama 3.3 70B Versatile", supportsThinking: false),
-                AIModel(id: "llama-3.1-8b-instant", name: "Llama 3.1 8B Instant", supportsThinking: false),
-                AIModel(id: "qwen-qwq-32b", name: "Qwen QWQ 32B", supportsThinking: false),
-                AIModel(id: "mixtral-8x7b-32768", name: "Mixtral 8x7B", supportsThinking: false)
-            ]
-        }
-    }
-}
-
-struct AIModel: Codable, Identifiable, Defaults.Serializable {
-    let id: String
-    let name: String
-    let supportsThinking: Bool
-    
-    var displayName: String {
-        return name + (supportsThinking ? " (Thinking)" : "")
-    }
-}
-
-struct NoteItem: Codable, Identifiable, Defaults.Serializable, Hashable {
-    var id: UUID = UUID()
-    var title: String
-    var content: String
-    var creationDate: Date
-    var modificationDate: Date
-    var colorIndex: Int // 0: Yellow, 1: Blue, 2: Red, 3: Green
-    var isPinned: Bool = false
-    var imageFileName: String? = nil // Store filename instead of raw data
-    var appleNotesId: String? = nil
-    
-    // Internal property for migration
-    private enum CodingKeys: String, CodingKey {
-        case id, title, content, creationDate, modificationDate, colorIndex, isPinned, imageFileName, imageData, appleNotesId
-    }
-    
-    init(
-        id: UUID = UUID(),
-        title: String,
-        content: String,
-        creationDate: Date,
-        modificationDate: Date? = nil,
-        colorIndex: Int,
-        isPinned: Bool = false,
-        imageFileName: String? = nil,
-        appleNotesId: String? = nil
-    ) {
-        self.id = id
-        self.title = title
-        self.content = content
-        self.creationDate = creationDate
-        self.modificationDate = modificationDate ?? creationDate
-        self.colorIndex = colorIndex
-        self.isPinned = isPinned
-        self.imageFileName = imageFileName
-        self.appleNotesId = appleNotesId
-    }
-    
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(UUID.self, forKey: .id)
-        title = try container.decode(String.self, forKey: .title)
-        content = try container.decode(String.self, forKey: .content)
-        creationDate = try container.decode(Date.self, forKey: .creationDate)
-        modificationDate = try container.decodeIfPresent(Date.self, forKey: .modificationDate) ?? creationDate
-        colorIndex = try container.decode(Int.self, forKey: .colorIndex)
-        isPinned = try container.decode(Bool.self, forKey: .isPinned)
-        appleNotesId = try container.decodeIfPresent(String.self, forKey: .appleNotesId)
-        
-        // Migration logic: if imageData exists but imageFileName doesn't, save it to disk
-        if let data = try container.decodeIfPresent(Data.self, forKey: .imageData) {
-            let fileName = "note_image_\(id.uuidString).png"
-            let fileURL = NoteItem.noteImageDataDirectory.appendingPathComponent(fileName)
-            try? data.write(to: fileURL)
-            imageFileName = fileName
-        } else {
-            imageFileName = try container.decodeIfPresent(String.self, forKey: .imageFileName)
-        }
-    }
-    
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(id, forKey: .id)
-        try container.encode(title, forKey: .title)
-        try container.encode(content, forKey: .content)
-        try container.encode(creationDate, forKey: .creationDate)
-        try container.encode(modificationDate, forKey: .modificationDate)
-        try container.encode(colorIndex, forKey: .colorIndex)
-        try container.encode(isPinned, forKey: .isPinned)
-        try container.encode(imageFileName, forKey: .imageFileName)
-        try container.encodeIfPresent(appleNotesId, forKey: .appleNotesId)
-    }
-    
-    static let colors: [Color] = [.yellow, .blue, .red, .green, .purple, .orange]
-    
-    // Directory for storing note image files
-    static let noteImageDataDirectory: URL = {
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let notesDir = documentsPath.appendingPathComponent("NoteImages")
-        try? FileManager.default.createDirectory(at: notesDir, withIntermediateDirectories: true)
-        return notesDir
-    }()
-    
-    var color: Color {
-        if colorIndex >= 0 && colorIndex < NoteItem.colors.count {
-            return NoteItem.colors[colorIndex]
-        }
-        return .yellow
-    }
-    
-    // Helper to get image data from file
-    func getImageData() -> Data? {
-        guard let fileName = imageFileName else { return nil }
-        let fileURL = NoteItem.noteImageDataDirectory.appendingPathComponent(fileName)
-        return try? Data(contentsOf: fileURL)
-    }
-}
-
 enum ColorExtractionMode: String, CaseIterable, Identifiable, Defaults.Serializable {
     case legacy, vibrant
     var id: Self { self }
@@ -1117,6 +722,10 @@ extension Defaults.Keys {
     static let showCalendarBesideMusicPlayer = Key<Bool>("showCalendarBesideMusicPlayer", default: true)
     static let calendarViewMode = Key<CalendarViewMode>("calendarViewMode", default: .week)
     static let showCalendarDatePicker = Key<Bool>("showCalendarDatePicker", default: true)
+    static let showLunarCalendar = Key<Bool>(
+        "showLunarCalendar",
+        default: Locale.preferredLanguages.contains { $0.lowercased().hasPrefix("zh") }
+    )
     static let hideCompletedReminders = Key<Bool>("hideCompletedReminders", default: true)
     static let hideAllDayEvents = Key<Bool>("hideAllDayEvents", default: false)
     static let sliderColor = Key<SliderColorEnum>(
@@ -1183,7 +792,6 @@ extension Defaults.Keys {
     static let enableLockScreenFocusWidget = Key<Bool>("enableLockScreenFocusWidget", default: true)
     static let siriResponsivenessMode = Key<SiriResponsivenessMode>("siriResponsivenessMode", default: .automatic)
     static let enableLockScreenReminderWidget = Key<Bool>("enableLockScreenReminderWidget", default: true)
-    static let enableLockScreenTimerWidget = Key<Bool>("enableLockScreenTimerWidget", default: true)
     static let lockScreenWeatherRefreshInterval = Key<TimeInterval>("lockScreenWeatherRefreshInterval", default: 30 * 60)
     static let lockScreenWeatherShowsLocation = Key<Bool>("lockScreenWeatherShowsLocation", default: true)
     static let lockScreenWeatherShowsSunrise = Key<Bool>("lockScreenWeatherShowsSunrise", default: true)
@@ -1205,25 +813,14 @@ extension Defaults.Keys {
         default: Double(LockScreenMusicPanel.defaultCollapsedWidth)
     )
     static let lockScreenMusicAlbumParallaxEnabled = Key<Bool>("lockScreenMusicAlbumParallaxEnabled", default: false)
-    static let lockScreenTimerVerticalOffset = Key<Double>("lockScreenTimerVerticalOffset", default: 0)
-    static let lockScreenTimerWidgetWidth = Key<Double>("lockScreenTimerWidgetWidth", default: 350)
     static let lockScreenWidgetAppearance = Key<LockScreenWidgetAppearance>("lockScreenWidgetAppearance", default: .dark)
     static let lockScreenGlassStyle = Key<LockScreenGlassStyle>("lockScreenGlassStyle", default: .liquid)
     static let lockScreenGlassCustomizationMode = Key<LockScreenGlassCustomizationMode>(
         "lockScreenGlassCustomizationMode",
         default: .standard
     )
-    static let lockScreenTimerGlassStyle = Key<LockScreenGlassStyle>("lockScreenTimerGlassStyle", default: .frosted)
-    static let lockScreenTimerGlassCustomizationMode = Key<LockScreenGlassCustomizationMode>(
-        "lockScreenTimerGlassCustomizationMode",
-        default: .standard
-    )
     static let lockScreenMusicLiquidGlassVariant = Key<LiquidGlassVariant>(
         "lockScreenMusicLiquidGlassVariant",
-        default: .defaultVariant
-    )
-    static let lockScreenTimerLiquidGlassVariant = Key<LiquidGlassVariant>(
-        "lockScreenTimerLiquidGlassVariant",
         default: .defaultVariant
     )
     static let lockScreenShowAppIcon = Key<Bool>("lockScreenShowAppIcon", default: false)
@@ -1239,7 +836,6 @@ extension Defaults.Keys {
     static let lockScreenKeepAlbumArtVisibleDuringFullscreenArtwork = Key<Bool>("lockScreenKeepAlbumArtVisibleDuringFullscreenArtwork", default: false)
     static let lockScreenMusicFullscreenVideoArtwork = Key<Bool>("lockScreenMusicFullscreenVideoArtwork", default: true)
     static let lockScreenUseArtworkLayoutOverFullscreenCanvas = Key<Bool>("lockScreenShowCenteredAlbumArtOverFullscreenCanvas", default: true)
-    static let lockScreenTimerWidgetUsesBlur = Key<Bool>("lockScreenTimerWidgetUsesBlur", default: false)
     static let lockScreenReminderChipStyle = Key<LockScreenReminderChipStyle>("lockScreenReminderChipStyle", default: .eventColor)
     static let lockScreenReminderWidgetHorizontalAlignment = Key<String>("lockScreenReminderWidgetHorizontalAlignment", default: "center")
     static let lockScreenReminderWidgetVerticalOffset = Key<Double>("lockScreenReminderWidgetVerticalOffset", default: 0)
@@ -1304,27 +900,6 @@ extension Defaults.Keys {
     static let systemEventIndicatorUseAccent = Key<Bool>("systemEventIndicatorUseAccent", default: false)
     static let showProgressPercentages = Key<Bool>("showProgressPercentages", default: true)
     
-        // MARK: Shelf
-    static let dynamicShelf = Key<Bool>("dynamicShelf", default: true)
-    static let openShelfByDefault = Key<Bool>("openShelfByDefault", default: true)
-        static let quickShareProvider = Key<String>("quickShareProvider", default: "AirDrop")
-        static let localSendSelectedDeviceID = Key<String>("localSendSelectedDeviceID", default: "")
-        static let localSendDevicePickerGlassMode = Key<LockScreenGlassCustomizationMode>("localSendDevicePickerGlassMode", default: .standard)
-        static let localSendDevicePickerLiquidGlassVariant = Key<LiquidGlassVariant>("localSendDevicePickerLiquidGlassVariant", default: .v11)
-        static let copyOnDrag = Key<Bool>("copyOnDrag", default: false)
-        // Off by default: offering `.move` to another app lets Finder move the
-        // original out from under the user when the destination is on the same
-        // volume, which reads as data loss.
-        static let allowMoveOnDrag = Key<Bool>("allowMoveOnDrag", default: false)
-        static let autoRemoveShelfItems = Key<Bool>("autoRemoveShelfItems", default: false)
-        static let expandedDragDetection = Key<Bool>("expandedDragDetection", default: true)
-    
-        // MARK: Shelf Conversion
-    static let enableShelfConversion = Key<Bool>("enableShelfConversion", default: true)
-    /// When true the converted file takes the original's place on the Shelf; the
-    /// file on disk is never touched either way.
-    static let shelfConversionReplacesOriginalItem = Key<Bool>("shelfConversionReplacesOriginalItem", default: true)
-
     // MARK: Calendar
     static let calendarSelectionState = Key<CalendarSelectionState>("calendarSelectionState", default: .all)
         static let showFullEventTitles = Key<Bool>("showFullEventTitles", default: false)
@@ -1377,8 +952,7 @@ extension Defaults.Keys {
     static let useBluetoothHUD3DIcon = Key<Bool>("useBluetoothHUD3DIcon", default: true)
     static let showAirPodsListeningModeChanges = Key<Bool>("showAirPodsListeningModeChanges", default: true)
     
-    // MARK: Stats Feature
-    static let enableStatsFeature = Key<Bool>("enableStatsFeature", default: false)
+    // MARK: LLM Usage Feature
     static let enableLLMUsageFeature = Key<Bool>("enableLLMUsageFeature", default: false)
     static let enableUsageRemainingDisplay = Key<Bool>("enableUsageRemainingDisplay", default: false)
     static let enableClaudeProvider = Key<Bool>("enableClaudeProvider", default: true)
@@ -1392,53 +966,9 @@ extension Defaults.Keys {
     static let enableDeepSeekProvider = Key<Bool>("enableDeepSeekProvider", default: false)
     static let openRouterUsageAnalytics = Key<Bool>("openRouterUsageAnalytics", default: false)
     static let newAPIAccounts = Key<[NewAPIAccount]>("newAPIAccounts", default: [])
-    static let autoStartStatsMonitoring = Key<Bool>("autoStartStatsMonitoring", default: true)
-    static let statsStopWhenNotchCloses = Key<Bool>("statsStopWhenNotchCloses", default: true)
-    static let statsUpdateInterval = Key<Double>("statsUpdateInterval", default: 1.0)
-    static let showCpuGraph = Key<Bool>("showCpuGraph", default: true)
-    static let showMemoryGraph = Key<Bool>("showMemoryGraph", default: true)
-    static let showGpuGraph = Key<Bool>("showGpuGraph", default: true)
-    static let showNetworkGraph = Key<Bool>("showNetworkGraph", default: false)
-    static let showDiskGraph = Key<Bool>("showDiskGraph", default: false)
-    static let cpuTemperatureUnit = Key<LockScreenWeatherTemperatureUnit>("cpuTemperatureUnit", default: .matchingSystemPreference)
-    
-    // MARK: Terminal Feature
-    static let enableTerminalFeature = Key<Bool>("enableTerminalFeature", default: false)
-    static let terminalShellPath = Key<String>("terminalShellPath", default: "/bin/zsh")
-    static let terminalFontFamily = Key<String>("terminalFontFamily", default: "")
-    static let terminalFontSize = Key<Double>("terminalFontSize", default: 12.0)
-    static let terminalOpacity = Key<Double>("terminalOpacity", default: 1.0)
-    static let terminalMaxHeightFraction = Key<Double>("terminalMaxHeightFraction", default: 0.4)
-    static let terminalCursorStyle = Key<String>("terminalCursorStyle", default: "blinkBlock")
-    static let terminalScrollbackLines = Key<Int>("terminalScrollbackLines", default: 1000)
-    static let terminalOptionAsMeta = Key<Bool>("terminalOptionAsMeta", default: true)
-    static let terminalMouseReporting = Key<Bool>("terminalMouseReporting", default: true)
-    static let terminalBoldAsBright = Key<Bool>("terminalBoldAsBright", default: true)
-    static let terminalBackgroundColor = Key<Color>("terminalBackgroundColor", default: .black)
-    static let terminalForegroundColor = Key<Color>("terminalForegroundColor", default: .white)
-    static let terminalCursorColor = Key<Color>("terminalCursorColor", default: Color(.selectedControlColor))
-    static let terminalStickyMode = Key<Bool>("terminalStickyMode", default: false)
-    static let terminalOpenWhileCommandRuns = Key<Bool>("terminalOpenWhileCommandRuns", default: false)
-    
     // MARK: Tab Bar
     static let tabBarPosition = Key<TabBarPosition>("tabBarPosition", default: .top)
     static let tabSwitchOnHover = Key<Bool>("tabSwitchOnHover", default: false)
-
-    // MARK: Timer Feature
-    static let timerAlertDurationSeconds = Key<Int>("timerAlertDurationSeconds", default: 30)
-    static let timerAlertRepeatIntervalMinutes = Key<Int>("timerAlertRepeatIntervalMinutes", default: 5)
-    static let enableTimerFeature = Key<Bool>("enableTimerFeature", default: true)
-    static let timerDisplayMode = Key<TimerDisplayMode>("timerDisplayMode", default: .tab)
-    static let timerPresets = Key<[TimerPreset]>("timerPresets", default: TimerPreset.defaultPresets)
-    static let showTimerPresetsInNotchTab = Key<Bool>("showTimerPresetsInNotchTab", default: true)
-    static let timerIconColorMode = Key<TimerIconColorMode>("timerIconColorMode", default: .adaptive)
-    static let timerSolidColor = Key<Color>("timerSolidColor", default: .blue)
-    static let timerShowsCountdown = Key<Bool>("timerShowsCountdown", default: true)
-    static let timerShowsLabel = Key<Bool>("timerShowsLabel", default: false)
-    static let timerShowsProgress = Key<Bool>("timerShowsProgress", default: true)
-    static let timerProgressStyle = Key<TimerProgressStyle>("timerProgressStyle", default: .bar)
-    static let mirrorSystemTimer = Key<Bool>("mirrorSystemTimer", default: true)
-    static let timerInputStyle = Key<TimerInputStyle>("timerInputStyle", default: .manual)
     
     
     // MARK: Reminder Live Activity
@@ -1446,8 +976,6 @@ extension Defaults.Keys {
     static let reminderPresentationStyle = Key<ReminderPresentationStyle>("reminderPresentationStyle", default: .ringCountdown)
     static let reminderLeadTime = Key<Int>("reminderLeadTime", default: 5)
     static let reminderSneakPeekDuration = Key<Double>("reminderSneakPeekDuration", default: 5)
-    // Legacy key name: the separate control window is gone, this now shows inline notch controls.
-    static let timerControlWindowEnabled = Key<Bool>("timerControlWindowEnabled", default: true)
     
     // MARK: Per-App Volume
     static let enablePerAppVolume = Key<Bool>("enablePerAppVolume", default: false)
@@ -1467,59 +995,12 @@ extension Defaults.Keys {
     static let colorHistorySize = Key<Int>("colorHistorySize", default: 10)
     static let showColorPickerIcon = Key<Bool>("showColorPickerIcon", default: true)
     
-    // MARK: Clipboard Feature
-    static let enableClipboardManager = Key<Bool>("enableClipboardManager", default: true)
-    static let clipboardHistorySize = Key<Int>("clipboardHistorySize", default: 3)
-    /// Whether clipboard history is written to disk and restored on launch.
-    /// Off keeps it in memory for the session only — nothing survives a quit.
-    /// Defaults to true so existing installs keep the behaviour they have.
-    static let persistClipboardHistory = Key<Bool>("persistClipboardHistory", default: true)
-    static let showClipboardIcon = Key<Bool>("showClipboardIcon", default: true)
-    static let clipboardDisplayMode = Key<ClipboardDisplayMode>("clipboardDisplayMode", default: .panel)
-    /// Panel mode opens next to the mouse pointer and closes on a click
-    /// elsewhere. Off keeps the panel where it was last placed.
-    static let clipboardPanelOpensAtPointer = Key<Bool>("clipboardPanelOpensAtPointer", default: false)
-    static let clipboardProvider = Key<ClipboardProvider>("clipboardProvider", default: .builtIn)
-    
     // MARK: Cleaning Toggles
     // These only control whether the icons show in the notch (opt-in). Whether a cleaning mode
     // is active is runtime state and intentionally not persisted.
     static let showScreenCleaningIcon = Key<Bool>("showScreenCleaningIcon", default: false)
     static let showKeyboardCleaningIcon = Key<Bool>("showKeyboardCleaningIcon", default: false)
 
-    // MARK: Screen Assistant Feature
-    static let enableScreenAssistant = Key<Bool>("enableScreenAssistant", default: true)
-    // The provider API keys live in the Keychain (see KeychainAIKeyStore);
-    // these four keys remain only for the one-time migration of older builds.
-    static let geminiApiKey = Key<String>("geminiApiKey", default: "")
-    static let openaiApiKey = Key<String>("openaiApiKey", default: "")
-    static let claudeApiKey = Key<String>("claudeApiKey", default: "")
-    static let groqApiKey = Key<String>("groqApiKey", default: "")
-    static let selectedAIProvider = Key<AIModelProvider>("selectedAIProvider", default: .gemini)
-    static let selectedAIModel = Key<AIModel?>("selectedAIModel", default: nil)
-    static let enableThinkingMode = Key<Bool>("enableThinkingMode", default: false)
-    static let localModelEndpoint = Key<String>("localModelEndpoint", default: "http://localhost:11434")
-    /// Base URL for the OpenAI provider, so OpenAI-compatible proxies and servers can be used.
-    static let openaiBaseURL = Key<String>("openaiBaseURL", default: OpenAICompatibleEndpoint.defaultBaseURL)
-    /// Model ID sent to the OpenAI provider instead of the picked model; empty uses the picked one.
-    static let openaiCustomModelID = Key<String>("openaiCustomModelID", default: "")
-
-    // MARK: Third-Party Extensions
-    static let enableThirdPartyExtensions = Key<Bool>("enableThirdPartyExtensions", default: true)
-    static let enableExtensionLiveActivities = Key<Bool>("enableExtensionLiveActivities", default: true)
-    static let enableExtensionLockScreenWidgets = Key<Bool>("enableExtensionLockScreenWidgets", default: true)
-    static let enableExtensionNotchExperiences = Key<Bool>("enableExtensionNotchExperiences", default: true)
-    static let enableExtensionNotchTabs = Key<Bool>("enableExtensionNotchTabs", default: true)
-    static let enableExtensionNotchMinimalisticOverrides = Key<Bool>("enableExtensionNotchMinimalisticOverrides", default: true)
-    static let enableExtensionNotchInteractiveWebViews = Key<Bool>("enableExtensionNotchInteractiveWebViews", default: true)
-    static let extensionAuthorizationEntries = Key<[ExtensionAuthorizationEntry]>("extensionAuthorizationEntries", default: [])
-    static let extensionRateLimitRecords = Key<[ExtensionRateLimitRecord]>("extensionRateLimitRecords", default: [])
-    static let extensionDiagnosticsLoggingEnabled = Key<Bool>("extensionDiagnosticsLoggingEnabled", default: true)
-    static let extensionLiveActivityCapacity = Key<Int>("extensionLiveActivityCapacity", default: 4)
-    static let extensionLockScreenWidgetCapacity = Key<Int>("extensionLockScreenWidgetCapacity", default: 4)
-    static let extensionNotchExperienceCapacity = Key<Int>("extensionNotchExperienceCapacity", default: 2)
-    static let enableExtensionFileSharing = Key<Bool>("enableExtensionFileSharing", default: true)
-    
     // MARK: Keyboard Shortcuts
     static let enableShortcuts = Key<Bool>("enableShortcuts", default: true)
     
@@ -1620,7 +1101,6 @@ extension Defaults.Keys {
     static let capsLockIndicatorUseGreenColor = Key<Bool>("capsLockIndicatorUseGreenColor", default: false) // Legacy toggle
     static let capsLockIndicatorTintMode = Key<CapsLockIndicatorTintMode>("capsLockIndicatorTintMode", default: .white)
     static let didMigrateCapsLockTintMode = Key<Bool>("didMigrateCapsLockTintMode", default: false)
-    static let didMigrateClipboardShortcutToV = Key<Bool>("didMigrateClipboardShortcutToV", default: false)
     static let showCapsLockLabel = Key<Bool>("showCapsLockLabel", default: false)
     
     // MARK: ImageService
@@ -1648,16 +1128,6 @@ extension Defaults.Keys {
     static let lyricsPanelOffset = Key<CGFloat>("lyricsPanelOffset", default: 0)
     static let showLiveCanvasInDynamicIsland = Key<Bool>("showLiveCanvasInDynamicIsland", default: false)
     
-    // MARK: Notes Feature
-    static let enableNotes = Key<Bool>("enableNotes", default: false)
-    static let enableNotePinning = Key<Bool>("enableNotePinning", default: true)
-    static let enableNoteSearch = Key<Bool>("enableNoteSearch", default: false)
-    static let enableNoteColorFiltering = Key<Bool>("enableNoteColorFiltering", default: false)
-    static let enableCreateFromClipboard = Key<Bool>("enableCreateFromClipboard", default: true)
-    static let enableNoteCharCount = Key<Bool>("enableNoteCharCount", default: true)
-    static let savedNotes = Key<[NoteItem]>("savedNotes", default: [])
-    static let enableAppleNotesSync = Key<Bool>("enableAppleNotesSync", default: false)
-    static let appleNotesLastSyncDate = Key<Date?>("appleNotesLastSyncDate", default: nil)
     
     // Helper to determine the default media controller based on macOS version
     static var defaultMediaController: MediaControllerType {
@@ -1691,75 +1161,12 @@ extension Defaults.Keys {
         normalizeMusicAuxControls()
     }
 
-    /// Move the clipboard shortcut off the old Cmd+Shift+C default.
-    ///
-    /// Settings has always documented Cmd+Shift+V ("similar to Windows+V on PC") while the
-    /// shortcut was registered as Cmd+Shift+C. Changing the default alone fixes nothing for
-    /// anyone who has already launched Atoll: `KeyboardShortcuts.Name` writes its default into
-    /// UserDefaults on first run and never overwrites it, so the old value would win forever.
-    ///
-    /// Only a shortcut still sitting on the old default is moved. Anyone who picked their own
-    /// keeps it — including, unavoidably, anyone who deliberately chose Cmd+Shift+C.
-    ///
-    /// The marker is written last: if this crashed between marking and moving, the migration
-    /// would be considered done while the shortcut still sat on the old key, with no second
-    /// chance to correct it. Running twice is harmless by comparison, since the second run
-    /// finds Cmd+Shift+V rather than the legacy default and changes nothing.
-    static func migrateClipboardShortcutToV() {
-        guard Defaults[.didMigrateClipboardShortcutToV] == false else { return }
-
-        let legacyDefault = KeyboardShortcuts.Shortcut(.c, modifiers: [.shift, .command])
-        if KeyboardShortcuts.getShortcut(for: .clipboardHistoryPanel) == legacyDefault {
-            KeyboardShortcuts.setShortcut(.init(.v, modifiers: [.shift, .command]), for: .clipboardHistoryPanel)
-        }
-
-        Defaults[.didMigrateClipboardShortcutToV] = true
-    }
-
     static func migrateCapsLockTintMode() {
         guard Defaults[.didMigrateCapsLockTintMode] == false else { return }
 
         let legacyGreen = Defaults[.capsLockIndicatorUseGreenColor]
         Defaults[.capsLockIndicatorTintMode] = legacyGreen ? .green : .white
         Defaults[.didMigrateCapsLockTintMode] = true
-    }
-
-    /// The AI provider API keys were stored as plaintext in Defaults; move them
-    /// into the Keychain once. Each Defaults copy is cleared only after its
-    /// Keychain write is confirmed, so a failed write can never lose a key — the
-    /// next launch simply retries. No completion flag is needed: an already
-    /// emptied key has nothing left to migrate.
-    static func migrateAIProviderKeysToKeychain(store: AIKeyStoring = KeychainAIKeyStore.shared) {
-        let legacyKeys: [(Defaults.Key<String>, AIKeyAccount)] = [
-            (.geminiApiKey, .gemini),
-            (.openaiApiKey, .openai),
-            (.claudeApiKey, .claude),
-            (.groqApiKey, .groq)
-        ]
-
-        for (defaultsKey, account) in legacyKeys {
-            let legacyValue = Defaults[defaultsKey].trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !legacyValue.isEmpty else { continue }
-
-            // The Keychain already holds a key for this provider, so it is the
-            // current one and the Defaults copy is stale — a leftover from a
-            // partial migration, or a key the user has since replaced. This runs
-            // on every launch, so writing the legacy value here would restore an
-            // old credential over the working one, every time.
-            if store.hasKey(account) {
-                Defaults[defaultsKey] = ""
-                continue
-            }
-
-            if store.write(legacyValue, account: account) == errSecSuccess {
-                Defaults[defaultsKey] = ""
-            } else {
-                Logger.log(
-                    "Could not move the \(account.rawValue) into the Keychain; keeping the Defaults copy and retrying next launch.",
-                    category: .warning
-                )
-            }
-        }
     }
 
     static func migrateMusicControlSlots() {

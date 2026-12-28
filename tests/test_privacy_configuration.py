@@ -16,23 +16,19 @@ class PrivacyConfigurationTests(unittest.TestCase):
 
         self.assertTrue(entitlements.get("com.apple.security.device.camera"))
 
-    def test_notes_sync_is_authorized_for_apple_events(self):
+    def test_notes_automation_is_removed(self):
         project = PROJECT.read_text()
         entitlements = plistlib.loads(ENTITLEMENTS.read_bytes())
 
         self.assertNotIn("AUTOMATION_APPLE_EVENTS = NO;", project)
-        self.assertIn(
+        self.assertNotIn(
             "com.apple.Notes",
             entitlements["com.apple.security.temporary-exception.apple-events"],
         )
-
-    def test_automation_usage_text_names_notes(self):
-        project = PROJECT.read_text()
-
         self.assertEqual(
             2,
             project.count(
-                'INFOPLIST_KEY_NSAppleEventsUsageDescription = "Atoll uses AppleScripts to control Spotify, Apple Music, and Notes.";'
+                'INFOPLIST_KEY_NSAppleEventsUsageDescription = "Atoll uses AppleScripts to control Spotify and Apple Music.";'
             ),
         )
 

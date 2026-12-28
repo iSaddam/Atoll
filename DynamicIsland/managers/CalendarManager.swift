@@ -227,13 +227,13 @@ class CalendarManager: ObservableObject {
     }
 
     static func startOfDay(_ date: Date) -> Date {
-        Calendar.current.startOfDay(for: date)
+        Calendar.gregorianCurrent.startOfDay(for: date)
     }
 
     func updateCurrentDate(_ date: Date) async {
         // Each notch open re-selects today; republishing an unchanged day or
         // event list re-rendered the calendar mid-animation for nothing.
-        let day = Calendar.current.startOfDay(for: date)
+        let day = Calendar.gregorianCurrent.startOfDay(for: date)
         if currentWeekStartDate != day { currentWeekStartDate = day }
         await updateEvents(force: true)
         // Lock screen events do not depend on the selected day, so switching
@@ -286,7 +286,7 @@ class CalendarManager: ObservableObject {
             }
         }
 
-        let calendar = Calendar.current
+        let calendar = Calendar.gregorianCurrent
         let startOfToday = calendar.startOfDay(for: now)
         let startDate = calendar.date(byAdding: .day, value: -1, to: startOfToday) ?? startOfToday
 
@@ -354,7 +354,7 @@ class CalendarManager: ObservableObject {
 
         let calendarIDs = selectedCalendars.map { $0.id }
         let startDate = currentWeekStartDate
-        guard let endDate = Calendar.current.date(byAdding: .day, value: 1, to: currentWeekStartDate) else { return }
+        guard let endDate = Calendar.gregorianCurrent.date(byAdding: .day, value: 1, to: currentWeekStartDate) else { return }
         let service = calendarService
 
         let events = await eventFetchLimiter.run { [weak self] () -> [EventModel]? in

@@ -201,14 +201,18 @@ extension EventModel {
     
     init?(from reminder: EKReminder) {
         guard let calendar = reminder.calendar,
-              let dueDateComponents = reminder.dueDateComponents,
-              let date = Calendar.current.date(from: dueDateComponents)
+              let dueDateComponents = reminder.dueDateComponents
         else { return nil }
+        var dateCalendar = Calendar.gregorianCurrent
+        if let timeZone = dueDateComponents.timeZone {
+            dateCalendar.timeZone = timeZone
+        }
+        guard let date = dateCalendar.date(from: dueDateComponents) else { return nil }
         
         self.init(
             id: reminder.calendarItemIdentifier,
             start: date,
-            end: Calendar.current.endOfDay(for: date),
+            end: dateCalendar.endOfDay(for: date),
             title: reminder.title ?? "",
             location: reminder.location,
             notes: reminder.notes,
@@ -310,7 +314,7 @@ private extension EKEvent {
     
     var shouldBeAllDay: Bool {
         guard !isAllDay else { return true }
-        let calendar = Calendar.current
+        let calendar = Calendar.gregorianCurrent
         let startOfDay = calendar.startOfDay(for: startDate)
         let endOfDay = calendar.dateInterval(of: .day, for: endDate)?.end
         return startDate == startOfDay && endDate == endOfDay

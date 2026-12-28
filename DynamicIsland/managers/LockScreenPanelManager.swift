@@ -155,7 +155,6 @@ class LockScreenPanelManager {
         publishPanelFrame(targetFrame)
         hideTask?.cancel()
         panelAnimator.isPresented = false
-        LockScreenTimerWidgetManager.shared.notifyMusicPanelFrameChanged(animated: false)
 
         let hosting = NSHostingView(rootView: LockScreenMusicPanel(animator: panelAnimator))
         hosting.frame = NSRect(origin: .zero, size: targetFrame.size)
@@ -219,8 +218,6 @@ class LockScreenPanelManager {
 
         publishPanelFrame(targetFrame)
 
-        LockScreenTimerWidgetManager.shared.notifyMusicPanelFrameChanged(animated: animated)
-
         // Update corner radius to match the SwiftUI panel's style
         let targetRadius = expanded ? expandedPanelCornerRadius : collapsedPanelCornerRadius
         if animated {
@@ -238,11 +235,6 @@ class LockScreenPanelManager {
         currentAdditionalWidth = additionalWidth
     }
 
-    func notifyTimerWidgetFrameChanged(animated: Bool) {
-        guard panelWindow?.isVisible == true || panelAnimator.isPresented else { return }
-        applyOffsetAdjustment(animated: animated)
-    }
-
     func applyOffsetAdjustment(animated: Bool = true) {
         guard let screen = currentScreen() else { return }
         let screenFrame = screen.frame
@@ -256,7 +248,6 @@ class LockScreenPanelManager {
             additionalWidth: currentAdditionalWidth,
             animated: animated
         )
-        LockScreenTimerWidgetManager.shared.notifyMusicPanelFrameChanged(animated: animated)
     }
 
     /// Re-presents the panel if it has gone while the screen is still locked.
@@ -317,7 +308,6 @@ class LockScreenPanelManager {
             additionalWidth: currentAdditionalWidth,
             animated: false
         )
-        LockScreenTimerWidgetManager.shared.notifyMusicPanelFrameChanged(animated: false)
 
         print("[\(timestamp())] LockScreenPanelManager: realigned window due to \(reason)")
     }
@@ -382,12 +372,6 @@ class LockScreenPanelManager {
             let weatherTopConstrainedCenterY = weatherFrame.minY - widgetClearance - largestHalfHeight
             maxCenterY = min(maxCenterY, weatherTopConstrainedCenterY)
         }
-        if let timerFrame = LockScreenTimerWidgetPanelManager.shared.latestFrame,
-           !timerFrame.isEmpty {
-            let timerTopConstrainedCenterY = timerFrame.minY - widgetClearance - largestHalfHeight
-            maxCenterY = min(maxCenterY, timerTopConstrainedCenterY)
-        }
-
         let resolvedMaxCenterY = max(maxCenterY, minCenterY)
         let centerY = min(max(baseCenterY, minCenterY), resolvedMaxCenterY)
 
@@ -411,12 +395,6 @@ class LockScreenPanelManager {
         let userOffset = CGFloat(Defaults[.lockScreenMusicVerticalOffset])
         let clampedOffset = min(max(userOffset, -160), 160)
         var originY = baseOriginY + defaultLowering + clampedOffset
-
-        if let timerFrame = LockScreenTimerWidgetPanelManager.shared.latestFrame {
-            let maxAllowedTop = timerFrame.minY - 12
-            let maxOriginY = maxAllowedTop - collapsedSize.height
-            originY = min(originY, maxOriginY)
-        }
 
         return NSRect(x: originX, y: originY, width: collapsedSize.width, height: collapsedSize.height)
     }

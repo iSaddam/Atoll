@@ -28,7 +28,6 @@ final class LockScreenWidgetPreviewManager: ObservableObject {
     @Published private(set) var isPreviewVisible = false
 
     private var cancellables = Set<AnyCancellable>()
-    private var startedDemoTimer = false
     private var previewWindow: NSWindow?
     private var previewWindowDelegate: PreviewWindowDelegate?
     private var previewHostingView: NSHostingView<LockScreenPreviewScene>?
@@ -57,7 +56,6 @@ final class LockScreenWidgetPreviewManager: ObservableObject {
     func hidePreview() {
         guard isPreviewVisible else { return }
         isPreviewVisible = false
-        hideAllWidgets()
         restorePreviewState()
         closePreviewWindow()
     }
@@ -66,37 +64,12 @@ final class LockScreenWidgetPreviewManager: ObservableObject {
         guard isPreviewVisible else { return }
 
         ensurePreviewWindow()
-
-        if Defaults[.enableLockScreenTimerWidget] {
-            ensureDemoTimerIfNeeded()
-        } else {
-            stopDemoTimerIfNeeded()
-        }
-
         updatePreviewContent()
-    }
-
-    private func hideAllWidgets() {
-        stopDemoTimerIfNeeded()
-    }
-
-    private func ensureDemoTimerIfNeeded() {
-        let timerManager = TimerManager.shared
-        guard !timerManager.isTimerActive else { return }
-        timerManager.startDemoTimer(duration: 1783)
-        startedDemoTimer = true
-    }
-
-    private func stopDemoTimerIfNeeded() {
-        guard startedDemoTimer else { return }
-        TimerManager.shared.forceStopTimer()
-        startedDemoTimer = false
     }
 
     private func observeDefaults() {
         observeKey(.enableLockScreenMediaWidget)
         observeKey(.enableLockScreenWeatherWidget)
-        observeKey(.enableLockScreenTimerWidget)
         observeKey(.lockScreenWeatherWidgetStyle)
         observeKey(.lockScreenWeatherProviderSource)
         observeKey(.lockScreenWeatherTemperatureUnit)
@@ -223,7 +196,6 @@ final class LockScreenWidgetPreviewManager: ObservableObject {
             screenSize: screen.frame.size,
             weatherSnapshot: mockWeatherSnapshot(),
             showsWeather: Defaults[.enableLockScreenWeatherWidget] || LockScreenWeatherManager.hasContentWithoutWeather(),
-            showsTimer: Defaults[.enableLockScreenTimerWidget],
             showsMediaPanel: Defaults[.enableLockScreenMediaWidget]
         )
         let hosting = NSHostingView(rootView: scene)
@@ -248,7 +220,6 @@ final class LockScreenWidgetPreviewManager: ObservableObject {
             screenSize: screen.frame.size,
             weatherSnapshot: mockWeatherSnapshot(),
             showsWeather: Defaults[.enableLockScreenWeatherWidget] || LockScreenWeatherManager.hasContentWithoutWeather(),
-            showsTimer: Defaults[.enableLockScreenTimerWidget],
             showsMediaPanel: Defaults[.enableLockScreenMediaWidget]
         )
 
@@ -380,7 +351,6 @@ private struct LockScreenPreviewScene: View {
     let screenSize: CGSize
     let weatherSnapshot: LockScreenWeatherSnapshot
     let showsWeather: Bool
-    let showsTimer: Bool
     let showsMediaPanel: Bool
 
     @State private var weatherSize: CGSize = .zero
@@ -413,12 +383,6 @@ private struct LockScreenPreviewScene: View {
                             }
                     }
 
-                    if showsTimer {
-                        LockScreenTimerWidget()
-                            .frame(width: timerFrame.width, height: timerFrame.height)
-                            .position(centerPoint(for: swiftUIFrame(for: timerFrame)))
-                    }
-
                     if showsWeather {
                         LockScreenWeatherWidget(snapshot: weatherSnapshot)
                             .fixedSize()
@@ -447,36 +411,7 @@ private struct LockScreenPreviewScene: View {
         let defaultLowering: CGFloat = -28
         let userOffset = CGFloat(Defaults[.lockScreenMusicVerticalOffset])
         let clampedOffset = min(max(userOffset, -160), 160)
-        var originY = baseOriginY + defaultLowering + clampedOffset
-
-        if showsTimer {
-            let maxAllowedTop = timerFrame.minY - 12
-            let maxOriginY = maxAllowedTop - size.height
-            originY = min(originY, maxOriginY)
-        }
-
-        return CGRect(x: originX, y: originY, width: size.width, height: size.height)
-    }
-
-    private var timerFrame: CGRect {
-        let size = LockScreenTimerWidget.preferredSize
-        let screenFrame = CGRect(origin: .zero, size: screenSize)
-        let originX = screenFrame.midX - (size.width / 2)
-        let defaultLowering: CGFloat = -18
-        let baseY = screenFrame.midY + 24 + defaultLowering
-
-        let offset = CGFloat(min(max(Defaults[.lockScreenTimerVerticalOffset], -160), 160))
-        var originY = baseY + offset
-
-        if showsWeather {
-            originY = min(originY, weatherFrame.minY - size.height - 20)
-        } else {
-            let topLimit = screenFrame.maxY - size.height - 72
-            originY = min(originY, topLimit)
-        }
-
-        let minY = screenFrame.minY + 100
-        originY = max(originY, minY)
+        let originY = baseOriginY + defaultLowering + clampedOffset
 
         return CGRect(x: originX, y: originY, width: size.width, height: size.height)
     }

@@ -223,12 +223,11 @@ struct DynamicIslandArtworkSourceView: View {
 // MARK: - Music Player Components
 
 struct MusicPlayerView: View {
-    @EnvironmentObject var vm: DynamicIslandViewModel
     let albumArtNamespace: Namespace.ID
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            AlbumArtView(vm: vm, albumArtNamespace: albumArtNamespace)
+            AlbumArtView(albumArtNamespace: albumArtNamespace)
             MusicControlsView()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -322,7 +321,6 @@ struct LyricsSidePanelView: View {
 
 struct AlbumArtView: View {
     @ObservedObject var musicManager = MusicManager.shared
-    @ObservedObject var vm: DynamicIslandViewModel
     @Default(.showLiveCanvasInDynamicIsland) private var showLiveCanvasInDynamicIsland
     let albumArtNamespace: Namespace.ID
 
@@ -387,13 +385,10 @@ struct AlbumArtView: View {
             Button {
                 musicManager.openMusicApp()
             } label: {
-                ZStack(alignment:.bottomTrailing) {
-                    albumArtImage
-                    appIconOverlay
-                }
-                .albumArtFlip(angle: musicManager.flipAngle)
-                .parallax3D()
-                .padding(.bottom, -5)
+                albumArtImage
+                    .albumArtFlip(angle: musicManager.flipAngle)
+                    .parallax3D()
+                    .padding(.bottom, -5)
 
             }
             .buttonStyle(PlainButtonStyle())
@@ -422,19 +417,6 @@ struct AlbumArtView: View {
             }
             .matchedGeometryEffect(id: "albumArt", in: albumArtNamespace)
         .clipped()
-    }
-
-    @ViewBuilder
-    private var appIconOverlay: some View {
-        if vm.notchState == .open && !musicManager.usingAppIconForArtwork {
-            AppIcon(for: musicManager.bundleIdentifier ?? "com.apple.Music")
-                .resizable()
-                .scaledToFill()
-                .frame(width: 36, height: 36)
-                .offset(x: 10, y: 10)
-                .transition(.scale.combined(with: .opacity).animation(.bouncy.delay(0.3)))
-                .zIndex(2)
-        }
     }
 }
 
@@ -913,7 +895,6 @@ struct NotchHomeView: View {
     @ObservedObject var webcamManager = WebcamManager.shared
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var coordinator = DynamicIslandViewCoordinator.shared
-    @ObservedObject private var extensionNotchExperienceManager = ExtensionNotchExperienceManager.shared
     @ObservedObject private var musicManager = MusicManager.shared
     @Default(.showStandardMediaControls) private var showStandardMediaControls
     @Default(.autoHideInactiveNotchMediaPlayer) private var autoHideInactiveNotchMediaPlayer
@@ -972,14 +953,7 @@ struct NotchHomeView: View {
     private var mainContent: some View {
         Group {
             if Defaults[.enableMinimalisticUI] {
-                if let overridePayload = minimalisticOverridePayload {
-                    ExtensionMinimalisticExperienceView(
-                        payload: overridePayload,
-                        albumArtNamespace: albumArtNamespace
-                    )
-                } else {
-                    MinimalisticMusicPlayerView(albumArtNamespace: albumArtNamespace)
-                }
+                MinimalisticMusicPlayerView(albumArtNamespace: albumArtNamespace)
             } else if shouldShowSideLyrics {
                 sideLyricsContent
             } else {
@@ -1059,10 +1033,6 @@ struct NotchHomeView: View {
             .scaledToFit()
             .opacity(vm.notchState == .closed ? 0 : 1)
             .blur(radius: vm.notchState == .closed ? 20 : 0)
-    }
-
-    private var minimalisticOverridePayload: ExtensionNotchExperiencePayload? {
-        extensionNotchExperienceManager.minimalisticReplacementPayload()
     }
 }
 
@@ -1498,8 +1468,8 @@ private struct MediaOutputPickerButton: View {
         // the popover raced the notch's own hover tracking: the popover is a
         // separate window, so moving into it reads as leaving the notch, and any
         // moment before the popover reported the pointer let the auto-close timer
-        // shut the notch and take the popover with it. This is what the stats,
-        // timer and clipboard popovers already do.
+        // shut the notch and take the popover with it. This is what the stats and
+        // media popovers already do.
         vm.setMediaOutputPopoverActive(isPopoverPresented, token: popoverToken)
     }
 }
@@ -1562,8 +1532,8 @@ private struct AirPlayPickerButton: View {
         // the popover raced the notch's own hover tracking: the popover is a
         // separate window, so moving into it reads as leaving the notch, and any
         // moment before the popover reported the pointer let the auto-close timer
-        // shut the notch and take the popover with it. This is what the stats,
-        // timer and clipboard popovers already do.
+        // shut the notch and take the popover with it. This is what the stats and
+        // media popovers already do.
         vm.setMediaOutputPopoverActive(isPopoverPresented, token: popoverToken)
     }
 }

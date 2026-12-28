@@ -23,11 +23,10 @@ import Foundation
 ///
 /// The mode owns the notch height as well as the date range, because the two
 /// cannot disagree: a month needs six week rows and the room to draw them, and
-/// three days must not hold the notch open at a month's height. Both are
-/// resolved through ``notchTabContentSize``, so the content frame, the window
-/// and `vm.notchSize` cannot drift apart over it.
+/// a week must not hold the notch open at a month's height. Both are resolved
+/// through ``notchTabContentSize``, so the content frame, the window and
+/// `vm.notchSize` cannot drift apart over it.
 public enum CalendarViewMode: String, CaseIterable, Defaults.Serializable, Identifiable {
-    case threeDay
     case week
     case month
 
@@ -35,8 +34,6 @@ public enum CalendarViewMode: String, CaseIterable, Defaults.Serializable, Ident
 
     var displayName: String {
         switch self {
-        case .threeDay:
-            return String(localized: "3 Days")
         case .week:
             return String(localized: "Week")
         case .month:
@@ -48,8 +45,6 @@ public enum CalendarViewMode: String, CaseIterable, Defaults.Serializable, Ident
     /// roughly half the notch's width and cannot spare room for full words.
     var shortName: String {
         switch self {
-        case .threeDay:
-            return String(localized: "3D")
         case .week:
             return String(localized: "1W")
         case .month:
@@ -59,23 +54,16 @@ public enum CalendarViewMode: String, CaseIterable, Defaults.Serializable, Ident
 
     var description: String {
         switch self {
-        case .threeDay:
-            return "Shows the selected day and the two after it."
         case .week:
-            return "Shows the week around the selected day."
+            return String(localized: "Shows the week around the selected day.")
         case .month:
-            return "Shows the whole month. The notch grows taller to fit every week row without scrolling."
+            return String(localized: "Shows the whole month. The notch grows taller to fit every week row without scrolling.")
         }
     }
 
     /// Columns in the day grid, and the number of days a non-month mode spans.
     var dayCount: Int {
-        switch self {
-        case .threeDay:
-            return 3
-        case .week, .month:
-            return 7
-        }
+        7
     }
 
     /// Point size for the day numbers.
@@ -102,8 +90,6 @@ public enum CalendarViewMode: String, CaseIterable, Defaults.Serializable, Ident
     /// visible range rather than always jumping a month.
     var pagingComponent: Calendar.Component {
         switch self {
-        case .threeDay:
-            return .day
         case .week:
             return .weekOfYear
         case .month:
@@ -112,11 +98,6 @@ public enum CalendarViewMode: String, CaseIterable, Defaults.Serializable, Ident
     }
 
     var pagingStride: Int {
-        switch self {
-        case .threeDay:
-            return 3
-        case .week, .month:
-            return 1
-        }
+        1
     }
 }

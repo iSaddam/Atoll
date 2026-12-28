@@ -31,10 +31,6 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
     @Published var contentType: ContentType = .normal
     @Published private(set) var notchState: NotchState = .closed
 
-    @Published var dragDetectorTargeting: Bool = false
-    @Published var dropZoneTargeting: Bool = false
-    @Published var dropEvent: Bool = false
-    @Published var anyDropZoneTargeting: Bool = false
     var cancellables: Set<AnyCancellable> = []
 
     /// Teardown hook ContentView registers in `onAppear`; the window-cleanup path
@@ -48,9 +44,7 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
     /// swipe there switches tabs instead of skipping tracks (#794).
     @Published var isHoveringSwipeableTabBar: Bool = false
     @Published var isBatteryPopoverActive: Bool = false
-    @Published var isClipboardPopoverActive: Bool = false
     @Published var isColorPickerPopoverActive: Bool = false
-    @Published var isStatsPopoverActive: Bool = false
     @Published var isReminderPopoverActive: Bool = false
     /// Whether any output picker popover is open.
     ///
@@ -78,7 +72,6 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             isMediaOutputPopoverActive = isAnyActive
         }
     }
-    @Published var isTimerPopoverActive: Bool = false
     @Published var isPerAppVolumePopoverActive: Bool = false
     @Published var isCaffeinatePopoverActive: Bool = false
     @Published var shouldRecheckHover: Bool = false
@@ -86,7 +79,6 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
     private var scrollGestureSuppressionTokens: Set<UUID> = []
     @Published private(set) var isAutoCloseSuppressed: Bool = false
     private var autoCloseSuppressionTokens: Set<UUID> = []
-    private let clipboardFocusWindow: TimeInterval = 10
 
     func setScrollGestureSuppression(_ active: Bool, token: UUID) {
         if active {
@@ -122,18 +114,6 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
         isAutoCloseSuppressed = false
     }
 
-    private func focusClipboardTabIfNeeded() {
-        guard !Defaults[.enableMinimalisticUI] else { return }
-        guard ClipboardProviderManager.usesBuiltInClipboard else { return }
-        guard Defaults[.clipboardDisplayMode] == .separateTab else { return }
-        guard let lastCopyDate = ClipboardManager.shared.lastCopiedItemDate else { return }
-        guard Date().timeIntervalSince(lastCopyDate) <= clipboardFocusWindow else { return }
-        guard coordinator.currentView != .notes else { return }
-        withAnimation(.smooth) {
-            coordinator.currentView = .notes
-        }
-    }
-    
     let webcamManager = WebcamManager.shared
     @Published var isCameraExpanded: Bool = false
     @Published var isRequestingAuthorization: Bool = false
@@ -180,13 +160,6 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
         notchSize = getClosedNotchSize(screen: screen)
         closedNotchSize = notchSize
 
-        Publishers.CombineLatest($dropZoneTargeting, $dragDetectorTargeting)
-            .map { value1, value2 in
-                value1 || value2
-            }
-            .assign(to: \.anyDropZoneTargeting, on: self)
-            .store(in: &cancellables)
-        
         setupDetectorObserver()
 
         ReminderLiveActivityManager.shared.$activeWindowReminders
@@ -236,39 +209,9 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             }
             .store(in: &cancellables)
 
-        TimerManager.shared.$activeSource
-            .combineLatest(TimerManager.shared.$isTimerActive)
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _, _ in
-                self?.handleMinimalisticTimerHeightChange()
-            }
-            .store(in: &cancellables)
-
-        coordinator.$statsSecondRowExpansion
-            .removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
-                guard self.notchState == .open else { return }
-                let updatedTarget = self.calculateDynamicNotchSize()
-                guard self.notchSize != updatedTarget else { return }
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    self.notchSize = updatedTarget
-                }
-                if let delegate = AppDelegate.shared {
-                    delegate.ensureWindowSize(
-                        addShadowPadding(to: updatedTarget, isMinimalistic: Defaults[.enableMinimalisticUI]),
-                        animated: false,
-                        force: false
-                    )
-                }
-            }
-            .store(in: &cancellables)
-
         // The tab decides the height, so the size has to be recomputed when the
         // tab changes. Without this `notchSize` keeps whatever the previous tab
-        // resolved to, and the views that measure their content against it --
-        // NotchTimerView, the calendar -- lay out for the tab you left.
+        // resolved to, and the calendar lays out for the tab you left.
         //
         // Applied without animation and without touching the window, matching
         // AppDelegate's tab-switch resize, which is immediate and already owns
@@ -308,27 +251,6 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
                 let updatedTarget = self.calculateDynamicNotchSize()
                 guard self.notchSize != updatedTarget else { return }
                 self.notchSize = updatedTarget
-            }
-            .store(in: &cancellables)
-
-        coordinator.$notesLayoutState
-            .removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
-                guard self.notchState == .open else { return }
-                let updatedTarget = self.calculateDynamicNotchSize()
-                guard self.notchSize != updatedTarget else { return }
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    self.notchSize = updatedTarget
-                }
-                if let delegate = AppDelegate.shared {
-                    delegate.ensureWindowSize(
-                        addShadowPadding(to: updatedTarget, isMinimalistic: Defaults[.enableMinimalisticUI]),
-                        animated: true,
-                        force: false
-                    )
-                }
             }
             .store(in: &cancellables)
 
@@ -392,23 +314,6 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
         )
     }
 
-    private func handleMinimalisticTimerHeightChange() {
-        guard Defaults[.enableMinimalisticUI] else { return }
-        guard notchState == .open else { return }
-        let updatedTarget = calculateDynamicNotchSize()
-        guard notchSize != updatedTarget else { return }
-        withAnimation(.smooth) {
-            notchSize = updatedTarget
-        }
-        if let delegate = AppDelegate.shared {
-            delegate.ensureWindowSize(
-                addShadowPadding(to: updatedTarget, isMinimalistic: Defaults[.enableMinimalisticUI]),
-                animated: true,
-                force: false
-            )
-        }
-    }
-    
     private func setupDetectorObserver() {
         // 1) Publisher for the user’s fullscreen detection setting
         let enabledPublisher = Defaults
@@ -459,17 +364,10 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
         return false
     }
 
-    func open(target: NotchViews? = nil) {
+    func open() {
         // Chosen before sizing, so the notch opens at the height of that tab.
-        var openedToRunningCommand = false
-        if let target {
-            coordinator.currentView = target
-        } else if notchState == .closed {
+        if notchState == .closed {
             coordinator.selectOpenDestination()
-            if !Defaults[.enableMinimalisticUI], TerminalManager.shared.shouldOpenToTerminal() {
-                coordinator.currentView = .terminal
-                openedToRunningCommand = true
-            }
         }
         let targetSize = calculateDynamicNotchSize()
 
@@ -501,9 +399,6 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
 
         // Force music information update when notch is opened
         MusicManager.shared.forceUpdate()
-        if target == nil && !coordinator.selectedOpenDestination.isFixed && !openedToRunningCommand {
-            focusClipboardTabIfNeeded()
-        }
     }
     
     private func calculateDynamicNotchSize() -> CGSize {
@@ -519,7 +414,6 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             from: baseSize,
             view: coordinator.currentView,
             isNotchOpen: true,
-            statsSecondRowProgress: coordinator.statsSecondRowExpansion,
             closedNotchHeight: effectiveClosedNotchHeight
         )
     }
@@ -536,22 +430,18 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
         resetScrollGestureSuppression()
         resetAutoCloseSuppression()
 
-        // Set the current view to shelf if it contains files and the user enables openShelfByDefault
-        // Otherwise, if the user has not enabled openLastShelfByDefault, set the view to home
         if coordinator.selectedOpenDestination.isFixed {
             return
         }
-        if !ShelfStateViewModel.shared.isEmpty && Defaults[.openShelfByDefault] && !Defaults[.enableMinimalisticUI] {
-            coordinator.currentView = .shelf
-        } else if !coordinator.openLastTabByDefault {
+        if !coordinator.openLastTabByDefault {
             coordinator.currentView = .home
         }
     }
 
-    /// A typing tab made the notch key, and the Terminal tab also activates Atoll. Hand both
-    /// back to the app that was in front, so a full-screen app doesn't keep its title bar and
-    /// the menu bar revealed (#386). Nothing happens if the user moved on to another window,
-    /// or if Atoll itself (Settings) was in front.
+    /// Hand focus back to the app that was in front when the notch opened, so a
+    /// full-screen app doesn't keep its title bar and the menu bar revealed (#386).
+    /// Nothing happens if the user moved on to another window, or if Atoll itself
+    /// (Settings) was in front.
     private func returnKeyboardFocusIfNeeded() {
         guard Thread.isMainThread else {
             DispatchQueue.main.async { [weak self] in self?.returnKeyboardFocusIfNeeded() }

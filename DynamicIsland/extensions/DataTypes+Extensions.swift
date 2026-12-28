@@ -23,6 +23,28 @@
 import Foundation
 import os
 
+extension Calendar {
+    /// 日历显示与 EventKit 日期计算固定使用公历，避免系统日历设为农历或佛历时公历日期错位。
+    static var gregorianCurrent: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        let systemCalendar = Calendar.autoupdatingCurrent
+        calendar.locale = Locale.autoupdatingCurrent
+        calendar.timeZone = TimeZone.autoupdatingCurrent
+        calendar.firstWeekday = systemCalendar.firstWeekday
+        calendar.minimumDaysInFirstWeek = systemCalendar.minimumDaysInFirstWeek
+        return calendar
+    }
+}
+
+extension Date.FormatStyle {
+    /// 只替换日历类型，保留系统区域格式、时区与星期起始设置。
+    var gregorian: Date.FormatStyle {
+        var style = self
+        style.calendar = Calendar.gregorianCurrent
+        return style
+    }
+}
+
 /// Shared `DateFormatter`s for hot paths such as SwiftUI bodies, so a formatter
 /// isn't allocated per cell per render. Formatters use the current locale and
 /// time zone, so the cache is dropped whenever either changes.

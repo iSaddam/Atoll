@@ -35,7 +35,6 @@ enum LogCategory: String {
     case warning = "⚠️"
     case success = "✅"
     case debug = "🔍"
-    case extensions = "🧩"
 
     var osCategoryName: String {
         switch self {
@@ -48,7 +47,6 @@ enum LogCategory: String {
         case .warning: return "warning"
         case .success: return "success"
         case .debug: return "debug"
-        case .extensions: return "extensions"
         }
     }
 
@@ -56,7 +54,7 @@ enum LogCategory: String {
         switch self {
         case .error: return .error
         case .warning: return .warning
-        case .success, .ui, .network, .lifecycle, .memory, .performance, .extensions: return .info
+        case .success, .ui, .network, .lifecycle, .memory, .performance: return .info
         case .debug: return .debug
         }
     }
@@ -170,4 +168,4 @@ public func NSLog(_ format: String, _ args: CVarArg...) {
     if simulatedLevel.rawValue > configuredLevel.rawValue { return }
     
     Foundation.NSLog("%@", message)
-} 
+}

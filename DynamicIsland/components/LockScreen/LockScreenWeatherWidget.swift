@@ -172,7 +172,7 @@ struct LockScreenWeatherWidget: View {
 
 		private func scheduleNextBoundaryAndRepeat() {
 			let current = Date()
-			let calendar = Calendar.current
+			let calendar = Calendar.gregorianCurrent
 
 			var components = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: current)
 			components.second = 0
@@ -312,12 +312,12 @@ struct LockScreenWeatherWidget: View {
 		case .allTime:
 			return nil
 		case .restOfDay:
-			let calendar = Calendar.current
+			let calendar = Calendar.gregorianCurrent
 			let startOfToday = calendar.startOfDay(for: now)
 			return calendar.date(byAdding: .day, value: 1, to: startOfToday)
 		default:
 			if let minutes = selectedLookaheadWindow.minutes {
-				return Calendar.current.date(byAdding: .minute, value: minutes, to: now)
+				return Calendar.gregorianCurrent.date(byAdding: .minute, value: minutes, to: now)
 			}
 			return nil
 		}
@@ -366,7 +366,7 @@ struct LockScreenWeatherWidget: View {
 
 		if graceMinutes > 0 {
 			let graceEndForEvent: (EventModel) -> Date = { event in
-				Calendar.current.date(byAdding: .minute, value: graceMinutes, to: event.start) ?? event.start
+				Calendar.gregorianCurrent.date(byAdding: .minute, value: graceMinutes, to: event.start) ?? event.start
 			}
 
 			let activeCandidates = calendarManager.lockScreenEvents

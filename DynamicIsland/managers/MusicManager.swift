@@ -663,7 +663,6 @@ class MusicManager: ObservableObject {
     /// reserving song-only space (notably lyrics) for that short media item.
     @Published private(set) var isAdvertisement: Bool = false
     @ObservedObject var coordinator = DynamicIslandViewCoordinator.shared
-    @Published var usingAppIconForArtwork: Bool = false
     @Published private(set) var skipGesturePulse: SkipGesturePulse?
 
     // MARK: - Lyrics Properties
@@ -1064,11 +1063,8 @@ class MusicManager: ObservableObject {
             if artworkChanged, let artwork = state.artwork {
                 self.updateArtwork(artwork)
             } else if state.artwork == nil {
-                // Try to use app icon if no artwork but track changed
-                if let appIconImage = AppIconAsNSImage(for: state.bundleIdentifier) {
-                    self.usingAppIconForArtwork = true
-                    self.updateAlbumArt(newAlbumArt: appIconImage)
-                }
+                // 没有封面时使用内置占位图，避免把播放来源的应用图标当作封面展示。
+                self.updateAlbumArt(newAlbumArt: defaultImage)
             }
             self.artworkData = state.artwork
 
@@ -1506,7 +1502,6 @@ class MusicManager: ObservableObject {
 
             if let artworkImage = NSImage(data: artworkData) {
                 DispatchQueue.main.async { [weak self] in
-                    self?.usingAppIconForArtwork = false
                     self?.updateAlbumArt(newAlbumArt: artworkImage)
                 }
             }

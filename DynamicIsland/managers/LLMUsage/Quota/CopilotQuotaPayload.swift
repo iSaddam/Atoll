@@ -133,7 +133,7 @@ enum CopilotQuotaError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidHost: return String(localized: "Use github.com or your tenant.ghe.com GitHub host.")
-        case .notConfigured: return String(localized: "Connect GitHub Copilot in Settings → Stats.")
+        case .notConfigured: return String(localized: "Connect GitHub Copilot in Settings → Usage.")
         case .unauthorized: return String(localized: "Copilot access denied. Check the GitHub token and enterprise authorization.")
         case .unavailable(let code): return String(localized: "GitHub Copilot quota unavailable (HTTP \(code)).")
         case .invalidResponse: return String(localized: "GitHub did not return usable Copilot quota information.")

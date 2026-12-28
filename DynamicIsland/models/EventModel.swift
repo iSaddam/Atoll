@@ -124,6 +124,7 @@ extension EventModel {
         let date: String
         if hasRecurrenceRules {
             let formatter = DateFormatter()
+            formatter.calendar = Calendar.gregorianCurrent
             formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ssZ"
             if !isAllDay {
                 formatter.timeZone = .init(secondsFromGMT: 0)
@@ -148,6 +149,7 @@ extension EventModel {
         
         let viewStyle = Defaults[.fantasticalDefaultView]
         let dateFormatter = DateFormatter()
+        dateFormatter.calendar = Calendar.gregorianCurrent
         dateFormatter.dateFormat = "yyyy-MM-dd"
         let dateString = dateFormatter.string(from: start)
         
@@ -160,6 +162,7 @@ extension EventModel {
         let viewStyle = Defaults[.fantasticalDefaultView]
         if let date = date {
             let dateFormatter = DateFormatter()
+            dateFormatter.calendar = Calendar.gregorianCurrent
             dateFormatter.dateFormat = "yyyy-MM-dd"
             let dateString = dateFormatter.string(from: date)
             return URL(string: "x-fantastical3://show/\(viewStyle.rawValue)/\(dateString)")

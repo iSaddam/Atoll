@@ -17,13 +17,9 @@
   <img src=".github/assets/readme/hero.png" alt="Atoll's expanded notch showing the media player" width="900">
 </p>
 
-Atoll turns the MacBook notch into a quiet, native surface for media, live activities, timers, and system HUDs. It stays out of the way until you reach for it.
+Atoll turns the MacBook notch into a quiet, native surface for media, live activities, and system HUDs. It stays out of the way until you reach for it.
 
 <table>
-  <tr>
-    <td width="50%"><img src=".github/assets/readme/live-activity.png" alt="Timer live activity in the closed notch"><p align="center"><sub>Live activities, right in the closed notch</sub></p></td>
-    <td width="50%"><img src=".github/assets/readme/timer.png" alt="Timer tab with presets"><p align="center"><sub>Timers and presets, one hover away</sub></p></td>
-  </tr>
   <tr>
     <td width="50%"><img src=".github/assets/readme/settings.png" alt="Atoll Settings window"><p align="center"><sub>Settings for every surface</sub></p></td>
     <td width="50%"><img src=".github/assets/readme/onboarding.png" alt="Atoll welcome screen"><p align="center"><sub>A guided first launch</sub></p></td>
@@ -46,12 +42,6 @@ open DynamicIsland.xcodeproj   # Xcode 16 or later
 # Select the DynamicIsland scheme and run
 ```
 
-## Extensions
-
-- [AtollExtensionKit](https://github.com/Ebullioscopic/AtollExtensionKit): Swift package for building Atoll extensions.
-- [AtollRPC](https://github.com/Ebullioscopic/AtollRPC): Swift SDK for live activities, lock screen widgets, and notch experiences over JSON-RPC.
-- [atoll-js](https://github.com/Ebullioscopic/atoll-js): the same, for JavaScript and TypeScript.
-
 ## Contributing
 
 Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md), or say hello on [Discord](https://discord.gg/PaqFkRTDF8).
@@ -68,12 +58,10 @@ Also with thanks to
 [Stats](https://github.com/exelban/stats) (CPU temperature, frequency, and per-core metrics),
 [SkyLightWindow](https://github.com/Lakr233/SkyLightWindow) (lock screen windows),
 [rtaudio](https://github.com/ZephyrCodesStuff/rtaudio) (music visualizer),
-[SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (terminal tab),
 [DynamicNotch](https://github.com/jackson-storm/DynamicNotch) (battery HUDs),
 [OpenUsage](https://github.com/robinebers/openusage) (LLM usage tracking),
 [OpenRouter](https://openrouter.ai) (model pricing),
 [Open-Meteo](https://open-meteo.com) (weather),
-Wick (lock screen timer design),
 [Alcove](https://tryalcove.com) (inspiration for Minimalistic Mode and lock screen widgets),
 and the Fingerprint Scan animation by Eddy Gann via LottieFiles.
 
