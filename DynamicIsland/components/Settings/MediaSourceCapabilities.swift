@@ -10,10 +10,7 @@ import SwiftUI
 
 /// How well a source supports one control.
 ///
-/// `readOnly` is its own case rather than a flag because it is the answer that
-/// surprises people: TIDAL reports whether a song is favourited and offers no
-/// way to change it, so the heart is shown filled-in and refuses the click.
-/// Saying "no" there would be wrong, and saying "yes" would be worse.
+/// `readOnly` 表示只能读取状态、不能更改，用于区分“不支持”与“仅展示”。
 enum MediaSourceSupport: Equatable {
     case full
     case readOnly
@@ -83,14 +80,6 @@ enum MediaSourceCapabilities {
             return .init(name: String(localized: "Youtube Music"),
                          favoriting: .full, shuffle: .full, repeatMode: .full,
                          note: String(localized: "The th-ch desktop app's local API server, which Atoll is already authenticated with."))
-        case .tidal:
-            return .init(name: String(localized: "TIDAL"),
-                         favoriting: .readOnly, shuffle: .full, repeatMode: .full,
-                         note: String(localized: "TIDAL exposes no way to set a favourite, so the heart shows the state but cannot be clicked. Shuffle and repeat go through the Playback menu."))
-        case .cider:
-            return .init(name: String(localized: "Cider"),
-                         favoriting: .full, shuffle: .full, repeatMode: .full,
-                         note: String(localized: "Cider's own local API, which needs the app token entered below."))
         case .amazonMusic:
             return .init(name: String(localized: "Amazon Music"),
                          favoriting: .none, shuffle: .full, repeatMode: .full,

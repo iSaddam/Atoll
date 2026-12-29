@@ -49,14 +49,18 @@ func notchTabContentSize(
 
     switch view {
     case .home:
-        if isNotchOpen, standaloneCalendarActive(), Defaults[.showCalendarDatePicker] {
-            // Gated on the open state for the SwiftUI content frame: a closed
-            // notch draws nothing that needs the month's height. The window
-            // asks as if open, so it does not resize as the notch opens or
-            // closes (#956). Opening does not depend on this -- the view model
-            // computes the expanded target and applies it before it sets
-            // `notchState`.
-            size.height = max(size.height, Defaults[.calendarViewMode].notchHeight)
+        if isNotchOpen {
+            if standaloneCalendarActive(), Defaults[.showCalendarDatePicker] {
+                // Gated on the open state for the SwiftUI content frame: a closed
+                // notch draws nothing that needs the month's height. The window
+                // asks as if open, so it does not resize as the notch opens or
+                // closes (#956). Opening does not depend on this -- the view model
+                // computes the expanded target and applies it before it sets
+                // `notchState`.
+                size.height = max(size.height, Defaults[.calendarViewMode].notchHeight)
+            } else if standaloneActivityMonitorActive() {
+                size.height = max(size.height, activityMonitorNotchHeight)
+            }
         }
     }
 

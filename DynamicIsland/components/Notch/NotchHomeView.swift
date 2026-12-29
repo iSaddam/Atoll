@@ -322,10 +322,17 @@ struct LyricsSidePanelView: View {
 struct AlbumArtView: View {
     @ObservedObject var musicManager = MusicManager.shared
     @Default(.showLiveCanvasInDynamicIsland) private var showLiveCanvasInDynamicIsland
+    @Default(.showMediaSourceIcon) private var showMediaSourceIcon
+    @Default(.mediaAppIconPosition) private var mediaAppIconPosition
+    @Default(.mediaAppIconSize) private var mediaAppIconSize
     let albumArtNamespace: Namespace.ID
 
     private var usesLiveCanvasArtwork: Bool {
         showLiveCanvasInDynamicIsland && musicManager.videoArtworkURL != nil
+    }
+
+    private var mediaAppBundleIdentifier: String {
+        musicManager.bundleIdentifier ?? Defaults[.mediaController].preferredBundleIdentifier
     }
 
     private var albumArtCornerRadius: CGFloat {
@@ -386,6 +393,16 @@ struct AlbumArtView: View {
                 musicManager.openMusicApp()
             } label: {
                 albumArtImage
+                    .overlay(alignment: mediaAppIconPosition.alignment) {
+                        if showMediaSourceIcon {
+                            MediaAppIconBadge(
+                                bundleIdentifier: mediaAppBundleIdentifier,
+                                size: MediaAppIconSizing.notchSize(configured: mediaAppIconSize)
+                            )
+                                .padding(6)
+                                .transition(.scale.combined(with: .opacity))
+                        }
+                    }
                     .albumArtFlip(angle: musicManager.flipAngle)
                     .parallax3D()
                     .padding(.bottom, -5)
@@ -436,6 +453,7 @@ struct MusicControlsView: View {
     @Default(.musicSkipBehavior) private var musicSkipBehavior
     @Default(.enableLyrics) private var enableLyrics
     @Default(.showCalendar) private var showCalendar
+    @Default(.showActivityMonitor) private var showActivityMonitor
     @State private var songInfoHeight: CGFloat = 0
     @Default(.showCalendarBesideMusicPlayer) private var showCalendarBesideMusicPlayer
     private let seekInterval: TimeInterval = 10
@@ -506,7 +524,7 @@ struct MusicControlsView: View {
                 frameWidth: width
             )
             .fontWeight(.medium)
-            if enableLyrics && showCalendar && showCalendarBesideMusicPlayer {
+            if enableLyrics && (showCalendar || showActivityMonitor) && showCalendarBesideMusicPlayer {
                 let transition = AnyTransition.asymmetric(
                     insertion: .move(edge: .bottom).combined(with: .opacity),
                     removal: .move(edge: .top).combined(with: .opacity)
@@ -899,12 +917,14 @@ struct NotchHomeView: View {
     @Default(.showStandardMediaControls) private var showStandardMediaControls
     @Default(.autoHideInactiveNotchMediaPlayer) private var autoHideInactiveNotchMediaPlayer
     @Default(.showCalendar) private var showCalendar
+    @Default(.showActivityMonitor) private var showActivityMonitor
+    @Default(.selectedHomeWidget) private var selectedHomeWidget
     @Default(.showCalendarBesideMusicPlayer) private var showCalendarBesideMusicPlayer
     @Default(.enableLyrics) private var enableLyrics
     @Default(.lyricsPanelWidth) private var lyricsPanelWidth
     @Default(.lyricsPanelOffset) private var lyricsPanelOffset
-    @State private var showCalendarDeferred = false
-    @State private var calendarSyncGeneration = 0
+    @State private var homeWidgetDeferred = false
+    @State private var homeWidgetSyncGeneration = 0
     let albumArtNamespace: Namespace.ID
 
     /// Whether the music player should actively display (enabled AND has real content).
@@ -912,13 +932,30 @@ struct NotchHomeView: View {
         showStandardMediaControls && (!autoHideInactiveNotchMediaPlayer || musicManager.hasActiveSession)
     }
 
-    /// The calendar can be kept off the home view while the player is on it (#920).
-    private var showsCalendarBesidePlayer: Bool {
-        showCalendar && showCalendarBesideMusicPlayer
+    /// 首页是否至少启用了一个组件。
+    private var showsHomeContent: Bool {
+        showCalendar || showActivityMonitor
+    }
+
+    /// 当前实际显示的组件：选中的组件被关闭时自动回退到另一个已启用的组件。
+    private var activeHomeWidget: HomeWidget? {
+        switch selectedHomeWidget {
+        case .calendar:
+            if showCalendar { return .calendar }
+            return showActivityMonitor ? .activityMonitor : nil
+        case .activityMonitor:
+            if showActivityMonitor { return .activityMonitor }
+            return showCalendar ? .calendar : nil
+        }
+    }
+
+    /// 首页内容可以设置成只在播放器隐藏时才出现 (#920)。
+    private var showsHomeWidgetBesidePlayer: Bool {
+        showsHomeContent && showCalendarBesideMusicPlayer
     }
 
     private var shouldShowSideLyrics: Bool {
-        shouldShowMusicPlayer && enableLyrics && !showsCalendarBesidePlayer
+        shouldShowMusicPlayer && enableLyrics && !showsHomeWidgetBesidePlayer
     }
     
     var body: some View {
@@ -926,26 +963,29 @@ struct NotchHomeView: View {
             if !coordinator.firstLaunch {
                 mainContent
                     .onAppear {
-                        syncCalendarDeferred()
+                        syncHomeContentDeferred()
                     }
-                    .onChange(of: showCalendar) { _, newValue in
-                        syncCalendarDeferred()
+                    .onChange(of: showCalendar) { _, _ in
+                        syncHomeContentDeferred()
+                    }
+                    .onChange(of: showActivityMonitor) { _, _ in
+                        syncHomeContentDeferred()
                     }
             }
         }
         .transition(.opacity)
     }
 
-    private func syncCalendarDeferred() {
-        guard showCalendar else {
-            showCalendarDeferred = false
-            calendarSyncGeneration &+= 1
+    private func syncHomeContentDeferred() {
+        guard showsHomeContent else {
+            homeWidgetDeferred = false
+            homeWidgetSyncGeneration &+= 1
             return
         }
-        let generation = calendarSyncGeneration
+        let generation = homeWidgetSyncGeneration
         DispatchQueue.main.async {
-            if generation == calendarSyncGeneration {
-                showCalendarDeferred = true
+            if generation == homeWidgetSyncGeneration {
+                homeWidgetDeferred = true
             }
         }
     }
@@ -964,15 +1004,9 @@ struct NotchHomeView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
-                    if showCalendar && showCalendarDeferred
+                    if showsHomeContent && homeWidgetDeferred
                         && (!shouldShowMusicPlayer || showCalendarBesideMusicPlayer) {
-                        Group {
-                            if shouldShowMusicPlayer {
-                                CalendarView()
-                            } else {
-                                StandaloneCalendarView()
-                            }
-                        }
+                        homeContentWidget
                         .frame(
                             maxWidth: sharesRowWithPlayerAndMirror ? HomeWidgetsLayout.calendarWidth : .infinity,
                             alignment: .leading
@@ -1000,6 +1034,27 @@ struct NotchHomeView: View {
         .padding(Defaults[.enableMinimalisticUI] ? 0 : 8) //Putting the main padding for home view here for consistency
     }
 
+    /// 根据首页内容设置渲染对应组件；新增首页功能时在这里补分支即可。
+    @ViewBuilder
+    private var homeContentWidget: some View {
+        switch activeHomeWidget {
+        case .calendar:
+            if shouldShowMusicPlayer {
+                CalendarView()
+            } else {
+                StandaloneCalendarView()
+            }
+        case .activityMonitor:
+            if shouldShowMusicPlayer {
+                CompactActivityMonitorView()
+            } else {
+                ActivityMonitorHomeView()
+            }
+        case nil:
+            EmptyView()
+        }
+    }
+
     private var sideLyricsContent: some View {
         HStack(alignment: .top, spacing: SideLyricsLayout.hStackSpacing) {
             MusicPlayerView(albumArtNamespace: albumArtNamespace)
@@ -1021,7 +1076,7 @@ struct NotchHomeView: View {
     /// The player, the calendar and the mirror all share the row, so the calendar
     /// and the mirror keep fixed columns and the player takes the rest (#447).
     private var sharesRowWithPlayerAndMirror: Bool {
-        shouldShowMusicPlayer && showsCalendarBesidePlayer && mirrorIsVisible
+        shouldShowMusicPlayer && showsHomeWidgetBesidePlayer && mirrorIsVisible
     }
 
     private var mirrorIsVisible: Bool {

@@ -8,11 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Home:** The Home tab can keep Calendar and Activity Monitor enabled together; when both are on, buttons in the notch header switch between them. The active widget can sit beside the media player or take the whole Home tab when the player is hidden.
+- **Activity Monitor:** A new Activity Monitor can occupy the Home tab with live CPU, memory, network and disk graphs, load average and memory pressure. Clicking the CPU or Memory card shows the busiest processes, sorted by CPU or memory. Sampling runs only while the view is on screen.
+- **Updates:** Check for Updates now reads the appcast feeds from this repository (`iSaddam/Atoll`) instead of the upstream Atoll feed.
 - **Lyrics:** With the Apple Music media source, timed lyrics saved on the track itself are used first, and plain ones when no online source has lyrics. (#958)
 - **Lyrics:** The Sweep highlight follows each word's real timing when the lyrics have it (NetEase fallback or enhanced LRC tags) instead of estimating it from word length. (#959)
 - **Lyrics:** A "Word-by-word timing" setting also asks NetEase Cloud Music for word-timed lyrics when LRCLIB only times each line. Off by default; while it is on, the title and artist of tracks LRCLIB times only by line are also sent to NetEase. (#962)
 - **Lyrics:** Lyrics of tracks already played are kept on this Mac and shown straight away the next time, after a relaunch too, without being looked up again. The cache takes up to 50 MB by default, drops the lyrics used longest ago first, and can be resized, turned off or cleared in Settings. (#966)
 - **Calendar:** Lunar dates, the 24 solar terms, traditional festivals and China's statutory holidays with their adjusted workdays can be shown under each Gregorian date.
+- **Weather:** Added QWeather (和风天气) as a lock-screen weather provider for mainland China, with configurable API key/host, China AQI categories, and automatic fallback to Open-Meteo and wttr.in.
 
 ### Changed
 - **Onboarding:** The welcome flow is redesigned as a native macOS setup: it shows what Atoll does, explains each permission before asking (each can be skipped), lets you pick the standard or minimalistic layout, and has Back and Continue buttons with a progress indicator.
@@ -21,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Localization:** More of Atoll shows up in French: status and error messages, menu titles and several labels that were always in English now go through the string catalog, with French text for them and for strings added since #935. (#976)
 - **Calendar:** The date picker offers the week and the month; the 3-day view is gone. Chinese dates no longer carry the "日" suffix, and Sunday is shown as "天".
 - **Media:** While a track is playing, the player no longer shows the music app's logo, and falls back to the built-in artwork placeholder when a track has no artwork of its own.
+- **Media:** Restored the media app icon over player artwork with a visibility switch, eight selectable positions (corners and edges) and a bounded 14–36 pt size slider shared by the notch and lock-screen players.
+- **Media:** Music sources can now be reordered by dragging in Settings, and the order is persisted.
+- **Localization:** Completed Simplified Chinese translations for the Settings window and all remaining untranslated catalog entries, including cleaning mode labels.
 - **Media:** NetEase Cloud Music and QQ Music now support liking, shuffle and repeat from Atoll through their own menus (requires Accessibility permission); shuffle and repeat states are read back from those menus. QQ Music has no repeat-all mode, so its repeat control switches between off and single-track.
 - **Performance:** Closing Settings releases its view tree and recreates it on the next open, album artwork is decoded at display resolution and its blurred glow texture shares one Core Image context, and real-time waveform capture runs only during playback, stopping a few seconds after pause.
 - **Performance:** Hidden-edge hover detection now runs on pointer-move events instead of a 20 Hz poll. Lock-screen, OSD helper, Bluetooth and memory sampling loops wake less often, lock-screen timers tolerate coalescing, and the lunar calendar day cache is bounded to 512 entries.
@@ -33,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Modules:** The Timer, Notes, Clipboard, Screen Assistant, Terminal, Shelf, Stats, About and third-party extension modules have been removed, along with their settings panes, runtime services and leftover local data.
 - **Modules:** The Color Picker and LLM Usage modules have been removed, along with their settings panes, runtime services, tests, documentation and leftover data.
 - **Modules:** Removed the unreachable standalone lock-screen reminder widget and its stale settings, along with ~40 files of unreferenced legacy stats/sensor helpers and dead views left behind by earlier module removals.
+- **Media:** Removed the TIDAL and Cider music sources along with their controllers, settings sections, bundled logos and tests.
 
 ### Fixed
 - **Lyrics:** Lyrics are found on NetEase Cloud Music again. Its search had started answering in an encrypted form, and searches that carried its cookie returned popular songs instead of the track, so every NetEase lookup came back empty. (#964)

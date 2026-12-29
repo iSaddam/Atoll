@@ -1419,6 +1419,14 @@ struct LockScreenWeatherWidget: View {
 			return Color(red: 0.98, green: 0.57, blue: 0.24)
 		case .unhealthy:
 			return Color(red: 0.91, green: 0.29, blue: 0.25)
+		case .mildPollution:
+			return Color(red: 0.98, green: 0.57, blue: 0.24)
+		case .moderatePollution:
+			return Color(red: 0.91, green: 0.29, blue: 0.25)
+		case .heavyPollution:
+			return Color(red: 0.65, green: 0.32, blue: 0.86)
+		case .severePollution:
+			return Color(red: 0.50, green: 0.13, blue: 0.28)
 		case .poor:
 			return Color(red: 0.98, green: 0.57, blue: 0.24)
 		case .veryPoor:

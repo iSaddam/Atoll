@@ -151,7 +151,6 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
         case AppleMusicFavoriting.bundleIdentifier,
              SpotifyController.bundleIdentifier,
              YouTubeMusicFavoriting.bundleIdentifier,
-             TidalAccessibility.bundleIdentifier,
              QQMusicController.bundleIdentifier,
              NetEaseCloudMusicController.bundleIdentifier:
             return true
@@ -169,8 +168,6 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
             return SpotifyFavoriting.isAvailable
         case YouTubeMusicFavoriting.bundleIdentifier:
             return YouTubeMusicFavoriting.default.isAvailable
-        case TidalAccessibility.bundleIdentifier:
-            return TidalAccessibility.isAvailable
         case QQMusicController.bundleIdentifier:
             return QQMusicMenuControl.isAvailable
         case NetEaseCloudMusicController.bundleIdentifier:
@@ -178,12 +175,6 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
         default:
             return false
         }
-    }
-
-    /// TIDAL reports the favourited state but will not accept a change.
-    @MainActor
-    var favoritingIsReadOnly: Bool {
-        playbackState.bundleIdentifier == TidalAccessibility.bundleIdentifier
     }
 
     func isCurrentTrackFavorited() async -> Bool? {
@@ -197,8 +188,6 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
             )
         case YouTubeMusicFavoriting.bundleIdentifier:
             return await YouTubeMusicFavoriting.default.isCurrentTrackFavorited()
-        case TidalAccessibility.bundleIdentifier:
-            return await TidalAccessibility.isCurrentTrackFavorited()
         case QQMusicController.bundleIdentifier:
             return await QQMusicMenuControl.readFavorited()
         case NetEaseCloudMusicController.bundleIdentifier:
@@ -231,16 +220,6 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
     }
     
     func toggleShuffle() async {
-        // TIDAL never registered a shuffle command, so the Media Remote call
-        // below reaches nothing: the button moved and the app carried on. Its
-        // Playback menu is the one place that both reports and accepts it.
-        if playbackState.bundleIdentifier == TidalAccessibility.bundleIdentifier {
-            let current = await TidalAccessibility.isShuffled() ?? playbackState.isShuffled
-            guard await TidalAccessibility.setShuffled(!current) else { return }
-            await MainActor.run { playbackState.isShuffled = !current }
-            return
-        }
-
         if playbackState.bundleIdentifier == QQMusicController.bundleIdentifier,
            let current = await QQMusicMenuControl.readModes() {
             let target = !current.isShuffled
@@ -271,21 +250,6 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
     }
 
     func toggleRepeat() async {
-        // Same as shuffle, and the menu is better than a cycling button: each
-        // repeat item sets its own mode, so there is nothing to overshoot.
-        if playbackState.bundleIdentifier == TidalAccessibility.bundleIdentifier {
-            let current = await TidalAccessibility.repeatMode() ?? playbackState.repeatMode
-            let next: RepeatMode
-            switch current {
-            case .off: next = .all
-            case .all: next = .one
-            case .one: next = .off
-            }
-            guard await TidalAccessibility.setRepeatMode(next) else { return }
-            await MainActor.run { playbackState.repeatMode = next }
-            return
-        }
-
         if playbackState.bundleIdentifier == QQMusicController.bundleIdentifier,
            let current = await QQMusicMenuControl.readModes() {
             let next: RepeatMode = current.repeatMode == .off ? .one : .off

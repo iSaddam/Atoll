@@ -101,7 +101,7 @@ struct CalendarSettings: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if enableLyrics && showCalendarBesideMusicPlayer {
+                if enableLyrics && showCalendar && showCalendarBesideMusicPlayer {
                     Text("Lyrics are on too, so the two share the notch and lyrics drop to a single line under the artist name.")
                         .font(.caption)
                         .foregroundStyle(.secondary)

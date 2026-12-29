@@ -41,6 +41,7 @@ enum SettingsTabGroup: String, CaseIterable, Identifiable {
 
 enum SettingsTab: String, CaseIterable, Identifiable {
     case general
+    case home
     case liveActivities
     case appearance
     case lockScreen
@@ -58,7 +59,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     /// Which sidebar group this tab belongs to.
     var group: SettingsTabGroup {
         switch self {
-        case .general, .appearance:                                          return .core
+        case .general, .home, .appearance:                                   return .core
         case .media, .liveActivities, .lockScreen, .devices:                 return .mediaAndDisplay
         case .hudAndOSD, .battery, .shortcuts:                               return .system
         case .calendar:                                                       return .productivity
@@ -70,6 +71,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return String(localized: "General")
+        case .home: return String(localized: "Home")
         case .liveActivities: return String(localized: "Live Activities")
         case .appearance: return String(localized: "Appearance")
         case .lockScreen: return String(localized: "Lock Screen")
@@ -87,6 +89,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .general: return "gear"
+        case .home: return "house"
         case .liveActivities: return "waveform.path.ecg"
         case .appearance: return "paintpalette"
         case .lockScreen: return "lock.laptopcomputer"
@@ -106,6 +109,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var tint: Color {
         switch self {
         case .general: return .gray
+        case .home: return .orange
         case .liveActivities: return .red
         case .appearance: return .purple
         case .lockScreen: return .indigo
@@ -228,6 +232,7 @@ enum SettingsSearchIndex {
         SettingsSearchEntry(tab: .general, title: "Open to", keywords: ["default tab", "remember last tab", "startup"], highlightID: SettingsTab.general.highlightID(for: "Open to")),
         SettingsSearchEntry(tab: .general, title: "Open notch on hover", keywords: ["hover to open", "auto open"], highlightID: SettingsTab.general.highlightID(for: "Open notch on hover")),
         SettingsSearchEntry(tab: .general, title: "Notch animation speed", keywords: ["animation", "speed", "notch"], highlightID: SettingsTab.general.highlightID(for: "Notch animation speed")),
+
         SettingsSearchEntry(tab: .general, title: "External display style", keywords: ["dynamic island", "pill", "external display", "non-notch", "floating", "capsule"], highlightID: SettingsTab.general.highlightID(for: "External display style")),
         SettingsSearchEntry(tab: .general, title: "Island top margin", keywords: ["dynamic island", "pill", "gap", "offset", "menu bar", "external display"], highlightID: SettingsTab.general.highlightID(for: "Island top margin")),
         SettingsSearchEntry(tab: .general, title: "Hide until hovered", keywords: ["hide", "hover", "external", "non-notch", "auto hide", "slide"], highlightID: SettingsTab.general.highlightID(for: "Hide until hovered")),
@@ -237,6 +242,17 @@ enum SettingsSearchIndex {
         SettingsSearchEntry(tab: .general, title: "Import Settings", keywords: ["import", "restore", "load settings", "settings file", "json"], highlightID: nil),
         SettingsSearchEntry(tab: .general, title: "Clean screen", keywords: ["cleaning", "black screen", "wipe", "display"], highlightID: SettingsTab.general.highlightID(for: "Clean screen")),
         SettingsSearchEntry(tab: .general, title: "Clean keyboard", keywords: ["cleaning", "lock keyboard", "wipe", "keys"], highlightID: SettingsTab.general.highlightID(for: "Clean keyboard")),
+
+        // Home
+        SettingsSearchEntry(tab: .home, title: "Calendar", keywords: ["home", "widget", "calendar", "coexist"], highlightID: SettingsTab.home.highlightID(for: "Calendar")),
+        SettingsSearchEntry(tab: .home, title: "Activity Monitor", keywords: ["home", "widget", "activity monitor", "cpu", "memory", "network", "disk"], highlightID: SettingsTab.home.highlightID(for: "Activity Monitor")),
+        SettingsSearchEntry(tab: .home, title: "Active widget", keywords: ["home", "widget", "switch", "calendar", "activity monitor"], highlightID: SettingsTab.home.highlightID(for: "Active widget")),
+        SettingsSearchEntry(tab: .home, title: "Show beside media player", keywords: ["home", "beside", "player", "layout"], highlightID: SettingsTab.home.highlightID(for: "Show beside media player")),
+        SettingsSearchEntry(tab: .home, title: "CPU", keywords: ["activity monitor", "cpu", "processor"], highlightID: SettingsTab.home.highlightID(for: "CPU")),
+        SettingsSearchEntry(tab: .home, title: "Memory", keywords: ["activity monitor", "memory", "ram"], highlightID: SettingsTab.home.highlightID(for: "Memory")),
+        SettingsSearchEntry(tab: .home, title: "Network", keywords: ["activity monitor", "network", "traffic"], highlightID: SettingsTab.home.highlightID(for: "Network")),
+        SettingsSearchEntry(tab: .home, title: "Disk", keywords: ["activity monitor", "disk", "storage"], highlightID: SettingsTab.home.highlightID(for: "Disk")),
+        SettingsSearchEntry(tab: .home, title: "Refresh interval", keywords: ["activity monitor", "refresh", "interval", "sample"], highlightID: SettingsTab.home.highlightID(for: "Refresh interval")),
 
         // Live Activities
         SettingsSearchEntry(tab: .liveActivities, title: "Enable screen recording detection", keywords: ["screen recording", "indicator"], highlightID: SettingsTab.liveActivities.highlightID(for: "Enable Screen Recording Detection")),
@@ -328,6 +344,9 @@ enum SettingsSearchIndex {
         SettingsSearchEntry(tab: .media, title: "Show Change Media Output control", keywords: ["airplay", "route picker", "media output"], highlightID: SettingsTab.media.highlightID(for: "Show Change Media Output control")),
         SettingsSearchEntry(tab: .media, title: "Enable album art parallax", keywords: ["parallax", "lock screen", "album art"], highlightID: SettingsTab.media.highlightID(for: "Enable album art parallax")),
         SettingsSearchEntry(tab: .media, title: "Enable album art parallax effect", keywords: ["parallax", "parallax effect", "album art"], highlightID: SettingsTab.media.highlightID(for: "Enable album art parallax effect")),
+        SettingsSearchEntry(tab: .media, title: "Show app icon on artwork", keywords: ["app icon", "logo", "artwork", "album art", "媒体应用图标"], highlightID: SettingsTab.media.highlightID(for: "Show app icon on artwork")),
+        SettingsSearchEntry(tab: .media, title: "Icon position", keywords: ["icon", "position", "corner", "图标位置"], highlightID: SettingsTab.media.highlightID(for: "Icon position")),
+        SettingsSearchEntry(tab: .media, title: "Icon size", keywords: ["icon", "size", "图标大小"], highlightID: SettingsTab.media.highlightID(for: "Icon size")),
 
         // Calendar
         SettingsSearchEntry(tab: .calendar, title: "Show calendar", keywords: ["calendar", "events"], highlightID: SettingsTab.calendar.highlightID(for: "Show calendar")),
@@ -376,13 +395,15 @@ enum SettingsSearchIndex {
         SettingsSearchEntry(tab: .lockScreen, title: "Material", keywords: ["glass", "frosted", "liquid"], highlightID: SettingsTab.lockScreen.highlightID(for: "Material"), lockScreenSection: .general),
         SettingsSearchEntry(tab: .lockScreen, title: "Show lock screen media panel", keywords: ["media panel", "lock screen media"], highlightID: SettingsTab.lockScreen.highlightID(for: "Show lock screen media panel"), lockScreenSection: .widgets),
         SettingsSearchEntry(tab: .lockScreen, title: "Show media app icon", keywords: ["app icon", "media"], highlightID: SettingsTab.lockScreen.highlightID(for: "Show media app icon"), lockScreenSection: .widgets),
+        SettingsSearchEntry(tab: .lockScreen, title: "Icon size", keywords: ["app icon", "size", "图标大小"], highlightID: SettingsTab.lockScreen.highlightID(for: "Icon size"), lockScreenSection: .widgets),
         SettingsSearchEntry(tab: .lockScreen, title: "Show panel border", keywords: ["panel border"], highlightID: SettingsTab.lockScreen.highlightID(for: "Show panel border"), lockScreenSection: .widgets),
         SettingsSearchEntry(tab: .lockScreen, title: "Always show volume control", keywords: ["volume", "slider", "lock screen", "media output", "accessibility"], highlightID: SettingsTab.lockScreen.highlightID(for: "Always show volume control"), lockScreenSection: .widgets),
         SettingsSearchEntry(tab: .lockScreen, title: "Open player with large album art", keywords: ["expanded", "large album art", "artwork"], highlightID: SettingsTab.lockScreen.highlightID(for: "Open player with large album art"), lockScreenSection: .widgets),
         SettingsSearchEntry(tab: .lockScreen, title: "Enable media panel blur", keywords: ["blur", "media panel"], highlightID: SettingsTab.lockScreen.highlightID(for: "Enable media panel blur"), lockScreenSection: .widgets),
         SettingsSearchEntry(tab: .lockScreen, title: "Show lock screen weather", keywords: ["weather widget"], highlightID: SettingsTab.lockScreen.highlightID(for: "Show lock screen weather"), lockScreenSection: .widgets),
         SettingsSearchEntry(tab: .lockScreen, title: "Widget layout", keywords: ["inline", "circular", "widget layout", "weather layout", "status widget"], highlightID: SettingsTab.lockScreen.highlightID(for: "Widget layout"), lockScreenSection: .widgets),
-        SettingsSearchEntry(tab: .lockScreen, title: "Weather data provider", keywords: ["wttr", "open meteo"], highlightID: SettingsTab.lockScreen.highlightID(for: "Weather data provider"), lockScreenSection: .widgets),
+        SettingsSearchEntry(tab: .lockScreen, title: "Weather data provider", keywords: ["wttr", "open meteo", "qweather", "和风天气"], highlightID: SettingsTab.lockScreen.highlightID(for: "Weather data provider"), lockScreenSection: .widgets),
+        SettingsSearchEntry(tab: .lockScreen, title: "QWeather API Key", keywords: ["qweather", "和风天气", "api key", "weather"], highlightID: SettingsTab.lockScreen.highlightID(for: "QWeather API Key"), lockScreenSection: .widgets),
         SettingsSearchEntry(tab: .lockScreen, title: "Hide widgets during screen saver", keywords: ["screensaver", "screen saver", "immersive"], highlightID: SettingsTab.lockScreen.highlightID(for: "Hide widgets during screen saver"), lockScreenSection: .widgets),
         SettingsSearchEntry(tab: .lockScreen, title: "Use a custom location", keywords: ["city", "location", "weather"], highlightID: SettingsTab.lockScreen.highlightID(for: "Use a custom location"), lockScreenSection: .widgets),
         SettingsSearchEntry(tab: .lockScreen, title: "Temperature unit", keywords: ["celsius", "fahrenheit"], highlightID: SettingsTab.lockScreen.highlightID(for: "Temperature unit"), lockScreenSection: .widgets),
@@ -677,6 +698,7 @@ struct SettingsView: View {
         let ordered: [SettingsTab] = [
             // Core
             .general,
+            .home,
             .appearance,
             // Media & Display
             .media,
@@ -877,6 +899,10 @@ struct SettingsView: View {
         case .general:
             SettingsForm(tab: .general) {
                 GeneralSettings()
+            }
+        case .home:
+            SettingsForm(tab: .home) {
+                HomeSettings()
             }
         case .liveActivities:
             SettingsForm(tab: .liveActivities) {

@@ -141,7 +141,10 @@ class DynamicIslandViewCoordinator: ObservableObject {
 
     var availableStandardTabs: [NotchOpenDestination] {
         StandardNotchTabAvailability(
-            home: Defaults[.enableMinimalisticUI] || Defaults[.showStandardMediaControls] || Defaults[.showCalendar] || Defaults[.showMirror]
+            home: Defaults[.enableMinimalisticUI]
+                || Defaults[.showStandardMediaControls]
+                || homeWidgetsEnabled()
+                || Defaults[.showMirror]
         ).available
     }
 
@@ -202,6 +205,30 @@ class DynamicIslandViewCoordinator: ObservableObject {
     @Published var optionKeyPressed: Bool = true
     
     private init() {
+        // 上一版把首页内容改成单选项 homeContent；这里迁移成可同时启用的开关。
+        // 迁移活动监视器时保留日历，避免用户升级后再次丢失日历入口。
+        if UserDefaults.standard.object(forKey: "showActivityMonitor") == nil,
+           let legacyRaw = UserDefaults.standard.string(forKey: "homeContent") {
+            // Defaults 对 Codable 枚举存的是 JSON 字符串（带引号），这里兼容两种写法。
+            let legacyHomeContent = legacyRaw.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            switch legacyHomeContent {
+            case "calendar":
+                Defaults[.showCalendar] = true
+                Defaults[.showActivityMonitor] = false
+                Defaults[.selectedHomeWidget] = .calendar
+            case "activityMonitor":
+                Defaults[.showCalendar] = true
+                Defaults[.showActivityMonitor] = true
+                Defaults[.selectedHomeWidget] = .activityMonitor
+            case "none":
+                Defaults[.showCalendar] = false
+                Defaults[.showActivityMonitor] = false
+            default:
+                break
+            }
+            UserDefaults.standard.removeObject(forKey: "homeContent")
+        }
+
         selectedScreen = preferredScreen
         migratePreferredScreenUUIDIfNeeded()
         Defaults.publisher(.enableMinimalisticUI)
@@ -215,6 +242,7 @@ class DynamicIslandViewCoordinator: ObservableObject {
         Publishers.MergeMany(
             Defaults.publisher(.showStandardMediaControls).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showCalendar).map { _ in () }.eraseToAnyPublisher(),
+            Defaults.publisher(.showActivityMonitor).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showMirror).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.enableMinimalisticUI).map { _ in () }.eraseToAnyPublisher()
         )

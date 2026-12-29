@@ -497,19 +497,17 @@ enum NetEaseMenuControl {
 
 // MARK: - 菜单驱动的随机/循环读取
 
-/// 菜单读取结果；TIDAL 的随机与循环分别查询，可能只拿到其中一项。
+/// 菜单读取结果；随机与循环可能只拿到其中一项。
 struct MenuDrivenPlaybackModesSnapshot {
     let isShuffled: Bool?
     let repeatMode: RepeatMode?
 }
 
-/// 把 TIDAL 与新接入的 QQ 音乐、网易云音乐统一成同一种模式来源。
+/// 把 QQ 音乐、网易云音乐统一成同一种模式来源。
 enum MenuDrivenPlaybackModesReader {
     static func ownsPlaybackModes(_ bundleIdentifier: String?) -> Bool {
         guard let bundleIdentifier else { return false }
         switch bundleIdentifier {
-        case TidalAccessibility.bundleIdentifier:
-            return true
         case QQMusicController.bundleIdentifier:
             // 未授权辅助功能时回退到原有的 Media Remote 行为，允许其乐观状态生效。
             return QQMusicMenuControl.isAvailable
@@ -522,12 +520,6 @@ enum MenuDrivenPlaybackModesReader {
 
     static func read(for bundleIdentifier: String) async -> MenuDrivenPlaybackModesSnapshot? {
         switch bundleIdentifier {
-        case TidalAccessibility.bundleIdentifier:
-            guard TidalAccessibility.isAvailable else { return nil }
-            let shuffled = await TidalAccessibility.isShuffled()
-            let mode = await TidalAccessibility.repeatMode()
-            guard shuffled != nil || mode != nil else { return nil }
-            return MenuDrivenPlaybackModesSnapshot(isShuffled: shuffled, repeatMode: mode)
         case QQMusicController.bundleIdentifier:
             guard let modes = await QQMusicMenuControl.readModes() else { return nil }
             return MenuDrivenPlaybackModesSnapshot(

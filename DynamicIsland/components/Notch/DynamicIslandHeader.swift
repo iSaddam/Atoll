@@ -41,6 +41,9 @@ struct DynamicIslandHeader: View {
     @Default(.showMinimalisticBatteryIndicator) var showMinimalisticBatteryIndicator
     @Default(.enableMinimalisticUI) var enableMinimalisticUI
     @Default(.tabBarPosition) var tabBarPosition
+    @Default(.showCalendar) var showCalendar
+    @Default(.showActivityMonitor) var showActivityMonitor
+    @Default(.selectedHomeWidget) var selectedHomeWidget
     
     /// Point size per symbol, so the row reads as one size.
     ///
@@ -70,6 +73,26 @@ struct DynamicIslandHeader: View {
             .foregroundColor(color)
             .font(.system(size: Self.headerGlyphSizes[name] ?? 14.4, weight: .medium))
             .frame(width: 20, height: 20)
+    }
+
+    /// 首页同时启用多个组件时，在刘海头部提供切换按钮。
+    private func homeWidgetSwitchButton(_ widget: HomeWidget) -> some View {
+        let isActive = selectedHomeWidget == widget
+        return Button(action: {
+            withAnimation(.smooth(duration: 0.2)) {
+                Defaults[.selectedHomeWidget] = widget
+            }
+        }) {
+            Capsule()
+                .fill(isActive ? Color.white.opacity(0.18) : Color.black)
+                .frame(width: 30, height: 30)
+                .overlay {
+                    headerGlyph(widget.icon, color: isActive ? .white : .white.opacity(0.45))
+                }
+        }
+        .buttonStyle(PlainButtonStyle())
+        .help(Text(verbatim: widget.title))
+        .accessibilityLabel(Text(verbatim: widget.title))
     }
 
     var body: some View {
@@ -106,6 +129,12 @@ struct DynamicIslandHeader: View {
             // of this size.
             HStack(spacing: 8) {
                 if vm.notchState == .open && !enableMinimalisticUI {
+                    // 日历与活动监视器可以同时启用，用这两个按钮切换当前显示的组件。
+                    if showCalendar && showActivityMonitor {
+                        homeWidgetSwitchButton(.calendar)
+                        homeWidgetSwitchButton(.activityMonitor)
+                    }
+
                     if Defaults[.showMirror] {
                         Button(action: {
                             vm.toggleCameraPreview()

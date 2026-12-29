@@ -50,7 +50,8 @@ enum UpdateChannel: String, CaseIterable, Identifiable, Codable, Defaults.Serial
     }
 
     var feedURL: URL {
-        let base = "https://raw.githubusercontent.com/Ebullioscopic/Atoll/main/Updates"
+        // 更新源指向自己的仓库（当前默认分支 dev），避免继续读取官方 Atoll 的更新。
+        let base = "https://raw.githubusercontent.com/iSaddam/Atoll/dev/Updates"
         switch self {
         case .stable:  return URL(string: "\(base)/appcast.xml")!
         case .beta:    return URL(string: "\(base)/appcast-beta.xml")!

@@ -186,18 +186,28 @@ enum LockScreenWeatherWidgetStyle: String, CaseIterable, Defaults.Serializable, 
 }
 
 enum LockScreenWeatherProviderSource: String, CaseIterable, Defaults.Serializable, Identifiable {
-    case wttr = "wttr.in"
     case openMeteo = "Open Meteo"
+    case qweather = "QWeather"
+    case wttr = "wttr.in"
 
     var id: String { rawValue }
 
-    var displayName: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .wttr:
+            return "wttr.in"
+        case .openMeteo:
+            return String(localized: "Open-Meteo")
+        case .qweather:
+            return String(localized: "QWeather")
+        }
+    }
 
     var supportsAirQuality: Bool {
         switch self {
         case .wttr:
             return false
-        case .openMeteo:
+        case .openMeteo, .qweather:
             return true
         }
     }
@@ -254,7 +264,14 @@ enum LockScreenWeatherAirQualityScale: String, CaseIterable, Defaults.Serializab
 
     var id: String { rawValue }
 
-    var displayName: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .us:
+            return String(localized: "U.S. AQI")
+        case .european:
+            return String(localized: "EAQI")
+        }
+    }
 
     var compactLabel: String {
         switch self {

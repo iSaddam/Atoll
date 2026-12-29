@@ -83,6 +83,10 @@ struct LockScreenSettings: View {
     @Default(.siriResponsivenessMode) private var siriResponsivenessMode
     @Default(.lockScreenWeatherWidgetStyle) private var lockScreenWeatherWidgetStyle
     @Default(.lockScreenWeatherProviderSource) private var lockScreenWeatherProviderSource
+    @Default(.mediaAppIconPosition) private var mediaAppIconPosition
+    @Default(.lockScreenShowAppIcon) private var lockScreenShowAppIcon
+    @Default(.lockScreenWeatherQWeatherAPIKey) private var lockScreenWeatherQWeatherAPIKey
+    @Default(.lockScreenWeatherQWeatherHost) private var lockScreenWeatherQWeatherHost
     @Default(.lockScreenWeatherUsesCustomLocation) private var lockScreenWeatherUsesCustomLocation
     @Default(.lockScreenWeatherTemperatureUnit) private var lockScreenWeatherTemperatureUnit
     @Default(.lockScreenBatteryShowsCharging) private var lockScreenWeatherShowsCharging
@@ -354,6 +358,20 @@ struct LockScreenSettings: View {
                     }
                     .disabled(!enableLockScreenMediaWidget)
                     .settingsHighlight(id: highlightID("Show media app icon"))
+                    LabeledContent("Icon position") {
+                        Picker("", selection: $mediaAppIconPosition) {
+                            ForEach(MediaAppIconPosition.allCases) { position in
+                                Text(position.localizedName).tag(position)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                    }
+                    .disabled(!enableLockScreenMediaWidget)
+                    .settingsHighlight(id: highlightID("Icon position"))
+                    MediaAppIconSizeControl()
+                        .disabled(!enableLockScreenMediaWidget || !lockScreenShowAppIcon)
+                        .settingsHighlight(id: highlightID("Icon size"))
                     if isAppleMusicActive {
                         Defaults.Toggle(key: .lockScreenMusicMergedAirPlayOutput) {
                             Text("Show merged AirPlay and output devices")
@@ -457,6 +475,24 @@ struct LockScreenSettings: View {
                         ) { $0.displayName }
                         .settingsHighlight(id: highlightID("Weather data provider"))
 
+                        if lockScreenWeatherProviderSource == .qweather {
+                            VStack(alignment: .leading, spacing: 6) {
+                                SecureField("QWeather API Key", text: $lockScreenWeatherQWeatherAPIKey)
+                                    .textFieldStyle(.roundedBorder)
+                                TextField("QWeather API Host", text: $lockScreenWeatherQWeatherHost)
+                                    .textFieldStyle(.roundedBorder)
+                                Text("Create a free API key at id.qweather.com. Keep devapi.qweather.com for the free plan, or use your own host.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                if lockScreenWeatherQWeatherAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    Text("Enter a QWeather API key to load weather data.")
+                                        .font(.caption)
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                            .settingsHighlight(id: highlightID("QWeather API Key"))
+                        }
+
                         Defaults.Toggle(key: .lockScreenWeatherUsesCustomLocation) {
                             Text("Use a custom location")
                         }
@@ -493,7 +529,7 @@ struct LockScreenSettings: View {
                         .disabled(!lockScreenWeatherProviderSource.supportsAirQuality)
                         .settingsHighlight(id: highlightID("Show AQI widget"))
 
-                        if lockScreenWeatherShowsAQI && lockScreenWeatherProviderSource.supportsAirQuality {
+                        if lockScreenWeatherShowsAQI && lockScreenWeatherProviderSource.supportsAirQuality && lockScreenWeatherProviderSource != .qweather {
                             SettingsSegmentedPicker(
                                 "Air quality scale",
                                 selection: $lockScreenWeatherAQIScale,
@@ -502,7 +538,11 @@ struct LockScreenSettings: View {
                             .settingsHighlight(id: highlightID("Air quality scale"))
                         }
 
-                        if !lockScreenWeatherProviderSource.supportsAirQuality {
+                        if lockScreenWeatherProviderSource == .qweather {
+                            Text("QWeather uses the China AQI standard.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else if !lockScreenWeatherProviderSource.supportsAirQuality {
                             Text("Air quality requires the Open Meteo provider.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)

@@ -42,6 +42,7 @@ struct TabSelectionView: View {
     @ObservedObject var coordinator = DynamicIslandViewCoordinator.shared
     // Observed so the tab list refreshes when the Home tab's content toggles change.
     @Default(.showCalendar) private var showCalendar
+    @Default(.showActivityMonitor) private var showActivityMonitor
     @Default(.showMirror) private var showMirror
     @Default(.showStandardMediaControls) private var showStandardMediaControls
     @Default(.enableMinimalisticUI) private var enableMinimalisticUI

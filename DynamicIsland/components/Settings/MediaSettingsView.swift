@@ -18,7 +18,8 @@ import UniformTypeIdentifiers
 
 private struct MusicSourceSelector: View {
     @Binding var selection: MediaControllerType
-    let controllers: [MediaControllerType]
+    @Binding var controllers: [MediaControllerType]
+    @State private var draggingController: MediaControllerType?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -34,6 +35,18 @@ private struct MusicSourceSelector: View {
                             }
                         }
                         .id(controller)
+                        .onDrag {
+                            draggingController = controller
+                            return NSItemProvider(object: controller.rawValue as NSString)
+                        }
+                        .onDrop(
+                            of: [.text],
+                            delegate: MusicSourceDropDelegate(
+                                item: controller,
+                                items: $controllers,
+                                dragging: $draggingController
+                            )
+                        )
                     }
                 }
                 .padding(.horizontal, 2)
@@ -49,6 +62,54 @@ private struct MusicSourceSelector: View {
             }
         }
         .frame(height: 112)
+    }
+}
+
+private struct MusicSourceDropDelegate: DropDelegate {
+    let item: MediaControllerType
+    @Binding var items: [MediaControllerType]
+    @Binding var dragging: MediaControllerType?
+
+    func dropEntered(info: DropInfo) {
+        guard let dragging,
+              dragging != item,
+              let fromIndex = items.firstIndex(of: dragging),
+              let toIndex = items.firstIndex(of: item) else { return }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            items.move(
+                fromOffsets: IndexSet(integer: fromIndex),
+                toOffset: toIndex > fromIndex ? toIndex + 1 : toIndex
+            )
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragging = nil
+        return true
+    }
+}
+
+struct MediaAppIconSizeControl: View {
+    @Default(.mediaAppIconSize) private var mediaAppIconSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Icon size")
+                Spacer()
+                Text("\(Int(mediaAppIconSize)) pt")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(value: $mediaAppIconSize, in: MediaAppIconSizing.range, step: 1)
+            Text("Adjustable from 14 to 36 pt; sizes are clamped on small artwork so the icon never takes over the album cover.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -129,8 +190,6 @@ private extension MediaControllerType {
         switch self {
         case .youtubeMusic: return "YouTubeMusicLogo"
         case .amazonMusic: return "AmazonMusicLogo"
-        case .tidal: return "TidalLogo"
-        case .cider: return "CiderLogo"
         default: return nil
         }
     }
@@ -151,10 +210,6 @@ private extension MediaControllerType {
             return [NetEaseCloudMusicController.bundleIdentifier]
         case .qqMusic:
             return [QQMusicController.bundleIdentifier]
-        case .tidal:
-            return [TidalController.bundleIdentifier]
-        case .cider:
-            return ["sh.cider.genten.mac"]
         }
     }
 
@@ -167,8 +222,6 @@ private extension MediaControllerType {
         case .amazonMusic: return "music.note.list"
         case .netEaseCloudMusic: return "music.quarternote.3"
         case .qqMusic: return "music.mic"
-        case .tidal: return "waveform.path"
-        case .cider: return "cup.and.saucer.fill"
         }
     }
 
@@ -181,8 +234,6 @@ private extension MediaControllerType {
         case .amazonMusic: return .cyan
         case .netEaseCloudMusic: return .red
         case .qqMusic: return .green
-        case .tidal: return .primary
-        case .cider: return .orange
         }
     }
 }
@@ -200,6 +251,9 @@ struct Media: View {
     @Default(.showMediaOutputControl) private var showMediaOutputControl
     @Default(.musicSkipBehavior) private var musicSkipBehavior
     @Default(.musicControlWindowEnabled) private var musicControlWindowEnabled
+    @Default(.mediaControllerOrder) private var mediaControllerOrder
+    @Default(.showMediaSourceIcon) private var showMediaSourceIcon
+    @Default(.mediaAppIconPosition) private var mediaAppIconPosition
     @Default(.enableLockScreenMediaWidget) private var enableLockScreenMediaWidget
     @Default(.showSneakPeekOnTrackChange) private var showSneakPeekOnTrackChange
     @Default(.lockScreenGlassStyle) private var lockScreenGlassStyle
@@ -209,6 +263,8 @@ struct Media: View {
     @Default(.showStandardMediaControls) private var showStandardMediaControls
     @Default(.autoHideInactiveNotchMediaPlayer) private var autoHideInactiveNotchMediaPlayer
     @Default(.showCalendar) private var showCalendar
+    @Default(.showActivityMonitor) private var showActivityMonitor
+    @Default(.showCalendarBesideMusicPlayer) private var showCalendarBesideMusicPlayer
     @Default(.enableLyrics) private var enableLyrics
     @Default(.pinLyricsWhenClosed) private var pinLyricsWhenClosed
     @Default(.lyricsCacheLimitMB) private var lyricsCacheLimitMB
@@ -237,6 +293,11 @@ struct Media: View {
         !showStandardMediaControls && !enableMinimalisticUI
     }
 
+    /// 首页内容占用播放器旁空间时，歌词只保留艺术家名下方的一行。
+    private var homeWidgetBesidePlayer: Bool {
+        (showCalendar || showActivityMonitor) && showCalendarBesideMusicPlayer
+    }
+
     var body: some View {
         Form {
             Section {
@@ -251,8 +312,11 @@ struct Media: View {
 
                     MusicSourceSelector(
                         selection: $mediaController,
-                        controllers: availableMediaControllers
+                        controllers: controllerOrderBinding
                     )
+                    Text("Drag cards to reorder music sources.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 .onChange(of: mediaController) { _, _ in
                     NotificationCenter.default.post(
@@ -277,7 +341,7 @@ struct Media: View {
                     } else {
                         Text(String(localized: "'Now Playing' was the only option on previous versions and works with all media apps."))
                     }
-                    if mediaController == .amazonMusic || mediaController == .netEaseCloudMusic || mediaController == .qqMusic || mediaController == .tidal || mediaController == .cider {
+                    if mediaController == .amazonMusic || mediaController == .netEaseCloudMusic || mediaController == .qqMusic {
                         Text(mediaController.description)
                     }
                 }
@@ -290,8 +354,33 @@ struct Media: View {
                 SpotifyLikeButtonSettingsSection()
             }
 
-            if mediaController == .cider {
-                CiderFavoritingSettingsSection()
+            Section {
+                Defaults.Toggle(key: .showMediaSourceIcon) {
+                    Text("Show app icon on artwork")
+                }
+                .settingsHighlight(id: highlightID("Show app icon on artwork"))
+
+                LabeledContent("Icon position") {
+                    Picker("", selection: $mediaAppIconPosition) {
+                        ForEach(MediaAppIconPosition.allCases) { position in
+                            Text(position.localizedName).tag(position)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                }
+                .disabled(!showMediaSourceIcon)
+                .settingsHighlight(id: highlightID("Icon position"))
+
+                MediaAppIconSizeControl()
+                    .disabled(!showMediaSourceIcon)
+                    .settingsHighlight(id: highlightID("Icon size"))
+
+                Text("App icon shows at the selected corner of the player artwork.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Media app icon")
             }
 
             Section {
@@ -565,9 +654,9 @@ struct Media: View {
                 }
 
                 Text(
-                    showCalendar
-                        ? "Lyrics sit on one line under the artist name, since the calendar is using the rest of the notch. Turn the calendar off to give them a full panel beside the player."
-                        : "Lyrics get their own panel beside the player. Turn the calendar on to move them under the artist name instead."
+                    homeWidgetBesidePlayer
+                        ? "Lyrics sit on one line under the artist name, since the home content is using the rest of the notch. Turn it off to give them a full panel beside the player."
+                        : "Lyrics get their own panel beside the player. Turn the home content on to move them under the artist name instead."
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -582,7 +671,7 @@ struct Media: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                if enableLyrics && !enableMinimalisticUI && !showCalendar && showStandardMediaControls {
+                if enableLyrics && !enableMinimalisticUI && !homeWidgetBesidePlayer && showStandardMediaControls {
                     Slider(value: $lyricsPanelWidth, in: 180...420, step: 10) {
                         HStack {
                             Text("Side lyrics width")
@@ -603,7 +692,7 @@ struct Media: View {
                     }
                     .settingsHighlight(id: highlightID("Side lyrics horizontal offset"))
 
-                    Text("These controls apply when the calendar is disabled.")
+                    Text("These controls apply when the home content is not beside the player.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -668,6 +757,17 @@ struct Media: View {
                     Text("Show media app icon")
                 }
                 .disabled(!enableLockScreenMediaWidget)
+                LabeledContent("Icon position") {
+                    Picker("", selection: $mediaAppIconPosition) {
+                        ForEach(MediaAppIconPosition.allCases) { position in
+                            Text(position.localizedName).tag(position)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                }
+                .disabled(!enableLockScreenMediaWidget)
+                .settingsHighlight(id: highlightID("Icon position"))
                 if isAppleMusicActive {
                     Defaults.Toggle(key: .lockScreenMusicMergedAirPlayOutput) {
                         Text("Show merged AirPlay and output devices")
@@ -731,14 +831,38 @@ struct Media: View {
         .navigationTitle("Media")
     }
 
+    /// 按用户保存的顺序排列，并补齐新增来源、过滤旧版本已移除的来源。
+    private var orderedMediaControllers: [MediaControllerType] {
+        var seen = Set<MediaControllerType>()
+        var ordered = mediaControllerOrder
+            .compactMap(MediaControllerType.init(rawValue:))
+            .filter { seen.insert($0).inserted }
+        for controller in MediaControllerType.allCases where !seen.contains(controller) {
+            ordered.append(controller)
+        }
+        return ordered
+    }
+
     // Only show controller options that are available on this macOS version
     private var availableMediaControllers: [MediaControllerType] {
+        let ordered = orderedMediaControllers
         if MusicManager.shared.isNowPlayingDeprecated {
             // Keep the current choice listed so the picker never goes blank.
-            return MediaControllerType.allCases.filter { $0 != .nowPlaying || $0 == mediaController }
-        } else {
-            return MediaControllerType.allCases
+            let visible = ordered.filter { $0 != .nowPlaying || $0 == mediaController }
+            return visible.isEmpty ? [mediaController] : visible
         }
+        return ordered
+    }
+
+    private var controllerOrderBinding: Binding<[MediaControllerType]> {
+        Binding(
+            get: { availableMediaControllers },
+            set: { newOrder in
+                let visible = Set(newOrder)
+                let hidden = orderedMediaControllers.filter { !visible.contains($0) }
+                Defaults[.mediaControllerOrder] = (newOrder + hidden).map(\.rawValue)
+            }
+        )
     }
 
     private var unavailableBlurRow: some View {

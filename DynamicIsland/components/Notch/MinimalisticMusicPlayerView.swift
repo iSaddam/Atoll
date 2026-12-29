@@ -1256,10 +1256,17 @@ struct MinimalisticAlbumArtView: View {
     @ObservedObject var musicManager = MusicManager.shared
     @ObservedObject var vm: DynamicIslandViewModel
     @Default(.showLiveCanvasInDynamicIsland) private var showLiveCanvasInDynamicIsland
+    @Default(.showMediaSourceIcon) private var showMediaSourceIcon
+    @Default(.mediaAppIconPosition) private var mediaAppIconPosition
+    @Default(.mediaAppIconSize) private var mediaAppIconSize
     let albumArtNamespace: Namespace.ID
 
     private var usesLiveCanvasArtwork: Bool {
         showLiveCanvasInDynamicIsland && musicManager.videoArtworkURL != nil
+    }
+
+    private var mediaAppBundleIdentifier: String {
+        musicManager.bundleIdentifier ?? Defaults[.mediaController].preferredBundleIdentifier
     }
 
     private var albumArtCornerRadius: CGFloat {
@@ -1317,6 +1324,15 @@ struct MinimalisticAlbumArtView: View {
                     )
                     .clipped()
                     .matchedGeometryEffect(id: "albumArt", in: albumArtNamespace)
+                    .overlay(alignment: mediaAppIconPosition.alignment) {
+                        if showMediaSourceIcon {
+                            MediaAppIconBadge(
+                                bundleIdentifier: mediaAppBundleIdentifier,
+                                size: MediaAppIconSizing.compactSize(configured: mediaAppIconSize, artworkSize: 50)
+                            )
+                                .padding(3)
+                        }
+                    }
                     .albumArtFlip(angle: musicManager.flipAngle)
                     .parallax3D()
         }

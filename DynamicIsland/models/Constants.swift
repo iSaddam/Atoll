@@ -42,9 +42,7 @@ let audioTapTargetBundleIDs: [String] = [
     "com.amazon.music",
     "com.netease.163music",
     "com.tencent.QQMusicMac",
-    "sh.cider.genten.mac",
     "com.apple.Safari",
-    "com.tidal.desktop",
     "tv.plex.plexamp",
     "com.roon.Roon",
     "com.audirvana.Audirvana-Studio",
@@ -192,6 +190,28 @@ enum TabBarPosition: String, CaseIterable, Codable, Defaults.Serializable {
     }
 }
 
+/// 首页可共存的内容组件；启用多个时在刘海头部提供切换按钮。
+enum HomeWidget: String, CaseIterable, Codable, Defaults.Serializable, Identifiable {
+    case calendar
+    case activityMonitor
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .calendar: return String(localized: "Calendar")
+        case .activityMonitor: return String(localized: "Activity Monitor")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .calendar: return "calendar"
+        case .activityMonitor: return "waveform.path.ecg"
+        }
+    }
+}
+
 enum CalendarSelectionState: Codable, Defaults.Serializable {
     case all
     case selected(Set<String>)
@@ -332,8 +352,6 @@ enum MediaControllerType: String, CaseIterable, Identifiable, Defaults.Serializa
     case amazonMusic = "Amazon Music"
     case netEaseCloudMusic = "NetEase Cloud Music"
     case qqMusic = "QQ Music"
-    case tidal = "TIDAL"
-    case cider = "Cider"
     
     var id: String { self.rawValue }
     
@@ -346,8 +364,64 @@ enum MediaControllerType: String, CaseIterable, Identifiable, Defaults.Serializa
         case .amazonMusic: return String(localized: "Amazon Music")
         case .netEaseCloudMusic: return String(localized: "NetEase Cloud Music")
         case .qqMusic: return String(localized: "QQ Music")
-        case .tidal: return String(localized: "TIDAL")
-        case .cider: return String(localized: "Cider")
+        }
+    }
+
+    /// 未从系统播放状态拿到应用标识时，用于显示媒体来源图标的兜底应用。
+    var preferredBundleIdentifier: String {
+        switch self {
+        case .nowPlaying, .appleMusic:
+            return "com.apple.Music"
+        case .spotify:
+            return "com.spotify.client"
+        case .youtubeMusic:
+            return "com.github.th-ch.youtube-music"
+        case .amazonMusic:
+            return "com.amazon.music"
+        case .netEaseCloudMusic:
+            return "com.netease.163music"
+        case .qqMusic:
+            return "com.tencent.QQMusicMac"
+        }
+    }
+}
+
+/// 播放器封面上的应用图标位置。
+enum MediaAppIconPosition: String, CaseIterable, Identifiable, Defaults.Serializable {
+    case topLeft = "Top Left"
+    case top = "Top"
+    case topRight = "Top Right"
+    case left = "Left"
+    case right = "Right"
+    case bottomLeft = "Bottom Left"
+    case bottom = "Bottom"
+    case bottomRight = "Bottom Right"
+
+    var id: String { rawValue }
+
+    var localizedName: String {
+        switch self {
+        case .topLeft: return String(localized: "Top Left")
+        case .top: return String(localized: "Top")
+        case .topRight: return String(localized: "Top Right")
+        case .left: return String(localized: "Left")
+        case .right: return String(localized: "Right")
+        case .bottomLeft: return String(localized: "Bottom Left")
+        case .bottom: return String(localized: "Bottom")
+        case .bottomRight: return String(localized: "Bottom Right")
+        }
+    }
+
+    var alignment: Alignment {
+        switch self {
+        case .topLeft: return .topLeading
+        case .top: return .top
+        case .topRight: return .topTrailing
+        case .left: return .leading
+        case .right: return .trailing
+        case .bottomLeft: return .bottomLeading
+        case .bottom: return .bottom
+        case .bottomRight: return .bottomTrailing
         }
     }
 }
@@ -716,8 +790,18 @@ extension Defaults.Keys {
     static let selectedIdleAnimation = Key<CustomIdleAnimation?>("selectedIdleAnimation", default: nil)
     static let animationTransformOverrides = Key<[String: AnimationTransformConfig]>("animationTransformOverrides", default: [:])
     static let tileShowLabels = Key<Bool>("tileShowLabels", default: false)
+    /// 首页是否显示活动监视器；与 `showCalendar` 可同时开启。
+    static let showActivityMonitor = Key<Bool>("showActivityMonitor", default: false)
+    /// 同时启用多个首页组件时，当前展示的那一个。
+    static let selectedHomeWidget = Key<HomeWidget>("selectedHomeWidget", default: .calendar)
     static let showCalendar = Key<Bool>("showCalendar", default: true)
     static let showCalendarBesideMusicPlayer = Key<Bool>("showCalendarBesideMusicPlayer", default: true)
+    static let showActivityMonitorCPU = Key<Bool>("showActivityMonitorCPU", default: true)
+    static let showActivityMonitorMemory = Key<Bool>("showActivityMonitorMemory", default: true)
+    static let showActivityMonitorNetwork = Key<Bool>("showActivityMonitorNetwork", default: true)
+    static let showActivityMonitorDisk = Key<Bool>("showActivityMonitorDisk", default: true)
+    /// 活动监视器采样间隔（秒）；仅在实际显示时生效。
+    static let activityMonitorRefreshInterval = Key<Double>("activityMonitorRefreshInterval", default: 1.0)
     static let calendarViewMode = Key<CalendarViewMode>("calendarViewMode", default: .week)
     static let showCalendarDatePicker = Key<Bool>("showCalendarDatePicker", default: true)
     static let showLunarCalendar = Key<Bool>(
@@ -798,6 +882,8 @@ extension Defaults.Keys {
     static let lockScreenWeatherAQIScale = Key<LockScreenWeatherAirQualityScale>("lockScreenWeatherAQIScale", default: .us)
     static let lockScreenWeatherUsesGaugeTint = Key<Bool>("lockScreenWeatherUsesGaugeTint", default: false)
     static let lockScreenWeatherProviderSource = Key<LockScreenWeatherProviderSource>("lockScreenWeatherProviderSource", default: .openMeteo)
+    static let lockScreenWeatherQWeatherAPIKey = Key<String>("lockScreenWeatherQWeatherAPIKey", default: "")
+    static let lockScreenWeatherQWeatherHost = Key<String>("lockScreenWeatherQWeatherHost", default: "devapi.qweather.com")
     static let lockScreenHideWidgetsDuringScreenSaver = Key<Bool>("lockScreenHideWidgetsDuringScreenSaver", default: false)
     static let lockScreenWeatherUsesCustomLocation = Key<Bool>("lockScreenWeatherUsesCustomLocation", default: false)
     static let lockScreenWeatherCustomLocationName = Key<String>("lockScreenWeatherCustomLocationName", default: "")
@@ -910,26 +996,20 @@ extension Defaults.Keys {
     
     // MARK: Media Controller
     static let mediaController = Key<MediaControllerType>("mediaController", default: defaultMediaController)
+    /// 音乐来源卡片的展示顺序；新增或缺失的来源会按默认顺序补齐。
+    static let mediaControllerOrder = Key<[String]>(
+        "mediaControllerOrder",
+        default: MediaControllerType.allCases.map(\.rawValue)
+    )
+    static let showMediaSourceIcon = Key<Bool>("showMediaSourceIcon", default: true)
+    static let mediaAppIconPosition = Key<MediaAppIconPosition>("mediaAppIconPosition", default: .bottomRight)
+    static let mediaAppIconSize = Key<Double>("mediaAppIconSize", default: 26)
     static let spotifySPDCCookie = Key<String>("spotifySPDCCookie", default: "")
     static let spotifyAuthAccessToken = Key<String>("spotifyAuthAccessToken", default: "")
     static let spotifyAuthAccessTokenExpiration = Key<Double>("spotifyAuthAccessTokenExpiration", default: 0)
     static let spotifyAuthLastValidatedAt = Key<Double>("spotifyAuthLastValidatedAt", default: 0)
     static let spotifyLibraryClientID = Key<String>("spotifyLibraryClientID", default: "")
 
-    /// Token for Cider's external-application API, from
-    /// Settings > Connectivity > Manage External Application Access in Cider.
-    /// Empty is a valid setting: Cider can also run that API with
-    /// authentication switched off, and then no header is wanted at all.
-    /// Superseded by `CiderTokenStore`, which keeps the token in the Keychain.
-    /// Kept only so an existing value can be migrated out of the preferences
-    /// plist on first launch; nothing reads it to make a request.
-    /// Named `legacy…` so nothing new reaches for it by the old name; the
-    /// stored key string is unchanged so existing values still migrate.
-    /// A `@available(*, deprecated)` attribute would have been the obvious
-    /// alternative, but it fires on `CiderTokenStore` -- the one place that is
-    /// supposed to read this -- and a warning at the sanctioned use site is
-    /// worse than none.
-    static let legacyCiderAPIToken = Key<String>("ciderAPIToken", default: "")
     // The OAuth token pair lives in the Keychain (see KeychainSpotifyTokenStore);
     // these two keys remain only for the one-time migration of early builds.
     static let spotifyLibraryAccessToken = Key<String>("spotifyLibraryAccessToken", default: "")
@@ -1133,6 +1213,27 @@ extension Defaults.Keys {
         }
 
         normalizeMusicAuxControls()
+    }
+
+    static func migrateLegacyMediaControllerSelection() {
+        // 已移除的来源无法解码为 MediaControllerType，清理旧值让默认来源生效。
+        if let raw = UserDefaults.standard.string(forKey: "mediaController"),
+           MediaControllerType(rawValue: raw) == nil {
+            UserDefaults.standard.removeObject(forKey: "mediaController")
+        }
+        // 过滤已移除/重复顺序项，并为后续新增来源补齐位置。
+        let stored = Defaults[.mediaControllerOrder]
+        var seen = Set<String>()
+        var sanitized = stored.filter {
+            MediaControllerType(rawValue: $0) != nil && seen.insert($0).inserted
+        }
+        for controller in MediaControllerType.allCases where !seen.contains(controller.rawValue) {
+            sanitized.append(controller.rawValue)
+            seen.insert(controller.rawValue)
+        }
+        if sanitized != stored {
+            Defaults[.mediaControllerOrder] = sanitized
+        }
     }
 
     static func migrateCapsLockTintMode() {

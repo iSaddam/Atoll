@@ -68,6 +68,8 @@ struct LockScreenMusicPanel: View {
     @Default(.lockScreenGlassCustomizationMode) private var glassCustomizationMode
     @Default(.lockScreenMusicLiquidGlassVariant) private var musicGlassVariant
     @Default(.lockScreenShowAppIcon) var showAppIcon
+    @Default(.mediaAppIconPosition) var mediaAppIconPosition
+    @Default(.mediaAppIconSize) var mediaAppIconSize
     @Default(.lockScreenPanelShowsBorder) var showPanelBorder
     @Default(.lockScreenMusicUsesEnhancedLiquidBorder) private var useEnhancedLiquidBorder
     @Default(.lockScreenPanelUsesBlur) var enableBlur
@@ -567,7 +569,7 @@ struct LockScreenMusicPanel: View {
     private func albumArtButton(size: CGFloat, cornerRadius: CGFloat) -> some View {
         let artworkCornerRadius = resolvedArtworkCornerRadius(from: cornerRadius)
 
-        return ZStack(alignment: .bottomTrailing) {
+        return ZStack(alignment: mediaAppIconPosition.alignment) {
             if isArtworkFullscreen && !keepAlbumArtVisibleDuringFullscreenArtwork {
                 RoundedRectangle(cornerRadius: artworkCornerRadius, style: .continuous)
                     .fill(Color.white.opacity(0.06))
@@ -579,13 +581,17 @@ struct LockScreenMusicPanel: View {
             } else {
                 albumArtImage(size: size, cornerRadius: cornerRadius)
                 if showAppIcon, let icon = lockScreenAppIcon {
-                    let badge = appIconSize(forArtwork: size)
+                    let badge = MediaAppIconSizing.lockScreenSize(
+                        baseBadge: appIconSize(forArtwork: size),
+                        artworkSize: size,
+                        configured: mediaAppIconSize
+                    )
                     icon
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(width: badge, height: badge)
                         .shadow(color: Color.black.opacity(0.28), radius: badge * 0.14, x: 0, y: badge * 0.06)
-                        .offset(x: badge * 0.26, y: badge * 0.26)
+                        .padding(badge * 0.14)
                         .transition(.scale.combined(with: .opacity))
                 }
             }

@@ -232,16 +232,36 @@ final class LockScreenWeatherManager: ObservableObject {
         do {
             return try await provider.fetchSnapshot(location: location, source: primarySource)
         } catch {
-            if primarySource == .openMeteo {
-                NSLog("LockScreenWeatherManager: Open Meteo fetch failed - %@. Falling back to wttr.in", error.localizedDescription)
+            let fallbackSources: [LockScreenWeatherProviderSource]
+            switch primarySource {
+            case .qweather:
+                fallbackSources = [.openMeteo, .wttr]
+            case .openMeteo:
+                fallbackSources = [.wttr]
+            case .wttr:
+                fallbackSources = []
+            }
+            guard !fallbackSources.isEmpty else { throw error }
+
+            NSLog(
+                "LockScreenWeatherManager: %@ fetch failed - %@. Trying fallback providers",
+                primarySource.displayName,
+                error.localizedDescription
+            )
+            var lastError = error
+            for fallbackSource in fallbackSources {
                 do {
-                    return try await provider.fetchSnapshot(location: location, source: .wttr)
+                    return try await provider.fetchSnapshot(location: location, source: fallbackSource)
                 } catch {
-                    NSLog("LockScreenWeatherManager: wttr.in fallback also failed - %@", error.localizedDescription)
-                    throw error
+                    lastError = error
+                    NSLog(
+                        "LockScreenWeatherManager: %@ fallback failed - %@",
+                        fallbackSource.displayName,
+                        error.localizedDescription
+                    )
                 }
             }
-            throw error
+            throw lastError
         }
     }
 
@@ -317,6 +337,29 @@ final class LockScreenWeatherManager: ObservableObject {
                 self.latestWeatherPayload = nil
                 Task { @MainActor in
                     NSLog("LockScreenWeatherManager: provider changed, forcing refresh")
+                    _ = await self.refresh(force: true)
+                }
+            }
+            .store(in: &cancellables)
+
+        // 输入 API Key 时逐字符触发刷新会浪费请求，这里做短暂防抖后再统一刷新。
+        Defaults.publisher(.lockScreenWeatherQWeatherAPIKey, options: [])
+            .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, Defaults[.lockScreenWeatherProviderSource] == .qweather else { return }
+                self.latestWeatherPayload = nil
+                Task { @MainActor in
+                    _ = await self.refresh(force: true)
+                }
+            }
+            .store(in: &cancellables)
+
+        Defaults.publisher(.lockScreenWeatherQWeatherHost, options: [])
+            .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, Defaults[.lockScreenWeatherProviderSource] == .qweather else { return }
+                self.latestWeatherPayload = nil
+                Task { @MainActor in
                     _ = await self.refresh(force: true)
                 }
             }
@@ -608,6 +651,10 @@ struct LockScreenWeatherSnapshot: Equatable {
             case moderate
             case unhealthyForSensitive
             case unhealthy
+            case mildPollution
+            case moderatePollution
+            case heavyPollution
+            case severePollution
             case poor
             case veryPoor
             case veryUnhealthy
@@ -622,6 +669,10 @@ struct LockScreenWeatherSnapshot: Equatable {
                 case .moderate: return String(localized: "Moderate")
                 case .unhealthyForSensitive: return String(localized: "Sensitive")
                 case .unhealthy: return String(localized: "Unhealthy")
+                case .mildPollution: return String(localized: "Light Pollution")
+                case .moderatePollution: return String(localized: "Moderate Pollution")
+                case .heavyPollution: return String(localized: "Heavy Pollution")
+                case .severePollution: return String(localized: "Severe Pollution")
                 case .poor: return String(localized: "Poor")
                 case .veryPoor: return String(localized: "Very Poor")
                 case .veryUnhealthy: return String(localized: "Very Unhealthy")
@@ -728,10 +779,25 @@ private actor LockScreenWeatherProvider {
                 return try await fetchWttrSnapshot(location: nil)
             }
             return try await fetchOpenMeteoSnapshot(location: location)
+        case .qweather:
+            guard let location else {
+                throw WeatherProviderError.missingLocation
+            }
+            return try await fetchQWeatherSnapshot(location: location)
         }
     }
 
     func geocode(city: String) async throws -> LockScreenWeatherManager.CustomLocation? {
+        let qweatherConfig = QWeatherConfiguration()
+        if Defaults[.lockScreenWeatherProviderSource] == .qweather, !qweatherConfig.apiKey.isEmpty {
+            if let match = try? await geocodeQWeather(city: city, config: qweatherConfig) {
+                return match
+            }
+        }
+        return try await geocodeOpenMeteo(city: city)
+    }
+
+    private func geocodeOpenMeteo(city: String) async throws -> LockScreenWeatherManager.CustomLocation? {
         var components = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")
         components?.queryItems = [
             URLQueryItem(name: "name", value: city),
@@ -753,6 +819,27 @@ private actor LockScreenWeatherProvider {
             name: match.name,
             latitude: match.latitude,
             longitude: match.longitude
+        )
+    }
+
+    private func geocodeQWeather(
+        city: String,
+        config: QWeatherConfiguration
+    ) async throws -> LockScreenWeatherManager.CustomLocation? {
+        let payload = try await fetchQWeatherCity(
+            config: config,
+            location: city,
+            number: 1
+        )
+        guard let match = payload.location?.first,
+              let latitude = Double(match.lat),
+              let longitude = Double(match.lon) else {
+            return nil
+        }
+        return LockScreenWeatherManager.CustomLocation(
+            name: match.name,
+            latitude: latitude,
+            longitude: longitude
         )
     }
 
@@ -845,6 +932,217 @@ private actor LockScreenWeatherProvider {
             sunCycle: nil,
             showsSunrise: false
         )
+    }
+
+    private func fetchQWeatherSnapshot(location: CLLocation) async throws -> LockScreenWeatherSnapshot {
+        let config = QWeatherConfiguration()
+        guard !config.apiKey.isEmpty else {
+            throw WeatherProviderError.missingAPIKey
+        }
+
+        let coordinate = String(
+            format: "%.4f,%.4f",
+            location.coordinate.longitude,
+            location.coordinate.latitude
+        )
+        let language = Locale.current.language.languageCode?.identifier == "zh" ? "zh" : "en"
+
+        let nowPayload = try await fetchQWeatherNow(config: config, coordinate: coordinate, language: language)
+        guard let now = nowPayload.now else {
+            throw WeatherProviderError.noData
+        }
+
+        let unit = Defaults[.lockScreenWeatherTemperatureUnit]
+        let usesFahrenheit = unit == .fahrenheit
+        func converted(_ celsius: Double) -> Double {
+            usesFahrenheit ? celsius * 9 / 5 + 32 : celsius
+        }
+
+        let currentTemperature = converted(Double(now.temp) ?? 0)
+        let temperatureText = "\(Int(round(currentTemperature)))°"
+
+        var minimumTemperature: Double?
+        var maximumTemperature: Double?
+        var sunCycle: LockScreenWeatherSnapshot.SunCycleInfo?
+        if let dailyPayload = try? await fetchQWeatherDaily(config: config, coordinate: coordinate, language: language),
+           let days = dailyPayload.daily, let today = days.first {
+            if let value = Double(today.tempMin) { minimumTemperature = converted(value) }
+            if let value = Double(today.tempMax) { maximumTemperature = converted(value) }
+            let sunrise = nextQWeatherSunEvent(from: days.compactMap(\.sunrise))
+            let sunset = nextQWeatherSunEvent(from: days.compactMap(\.sunset))
+            if sunrise != nil || sunset != nil {
+                sunCycle = LockScreenWeatherSnapshot.SunCycleInfo(sunrise: sunrise, sunset: sunset)
+            }
+        }
+
+        let iconCode = Int(now.icon) ?? 100
+        let symbolName = QWeatherSymbolMapper.symbol(for: iconCode)
+
+        var airQualityInfo: LockScreenWeatherSnapshot.AirQualityInfo?
+        if Defaults[.lockScreenWeatherShowsAQI],
+           let airPayload = try? await fetchQWeatherAirQuality(config: config, coordinate: coordinate, language: language),
+           let air = airPayload.now,
+           let index = Int(air.aqi) {
+            airQualityInfo = LockScreenWeatherSnapshot.AirQualityInfo(
+                index: index,
+                category: QWeatherSymbolMapper.airQualityCategory(aqi: index, level: Int(air.level)),
+                scale: .us
+            )
+        }
+
+        var locationName: String?
+        if Defaults[.lockScreenWeatherShowsLocation],
+           let cityPayload = try? await fetchQWeatherCity(config: config, location: coordinate, number: 1) {
+            locationName = cityPayload.location?.first?.name
+        }
+
+        let temperatureInfo = LockScreenWeatherSnapshot.TemperatureInfo(
+            current: currentTemperature,
+            minimum: minimumTemperature,
+            maximum: maximumTemperature,
+            unitSymbol: unit.symbol
+        )
+
+        return LockScreenWeatherSnapshot(
+            temperatureText: temperatureText,
+            symbolName: symbolName,
+            description: now.text,
+            locationName: locationName,
+            charging: nil,
+            bluetooth: nil,
+            battery: nil,
+            showsLocation: true,
+            airQuality: airQualityInfo,
+            widgetStyle: .inline,
+            showsChargingPercentage: true,
+            temperatureInfo: temperatureInfo,
+            usesGaugeTint: true,
+            sunCycle: sunCycle,
+            showsSunrise: false
+        )
+    }
+
+    private func fetchQWeatherNow(
+        config: QWeatherConfiguration,
+        coordinate: String,
+        language: String
+    ) async throws -> QWeatherNowResponse {
+        let url = try qweatherURL(
+            host: config.host,
+            path: "/v7/weather/now",
+            queryItems: [
+                URLQueryItem(name: "location", value: coordinate),
+                URLQueryItem(name: "lang", value: language),
+                URLQueryItem(name: "unit", value: "m")
+            ],
+            apiKey: config.apiKey
+        )
+        let payload = try await fetchQWeatherJSON(QWeatherNowResponse.self, url: url)
+        guard payload.code == "200" else { throw WeatherProviderError.providerError(payload.code) }
+        return payload
+    }
+
+    private func fetchQWeatherDaily(
+        config: QWeatherConfiguration,
+        coordinate: String,
+        language: String
+    ) async throws -> QWeatherDailyResponse {
+        let url = try qweatherURL(
+            host: config.host,
+            path: "/v7/weather/3d",
+            queryItems: [
+                URLQueryItem(name: "location", value: coordinate),
+                URLQueryItem(name: "lang", value: language),
+                URLQueryItem(name: "unit", value: "m")
+            ],
+            apiKey: config.apiKey
+        )
+        let payload = try await fetchQWeatherJSON(QWeatherDailyResponse.self, url: url)
+        guard payload.code == "200" else { throw WeatherProviderError.providerError(payload.code) }
+        return payload
+    }
+
+    private func fetchQWeatherAirQuality(
+        config: QWeatherConfiguration,
+        coordinate: String,
+        language: String
+    ) async throws -> QWeatherAirResponse {
+        let url = try qweatherURL(
+            host: config.host,
+            path: "/v7/air/now",
+            queryItems: [
+                URLQueryItem(name: "location", value: coordinate),
+                URLQueryItem(name: "lang", value: language)
+            ],
+            apiKey: config.apiKey
+        )
+        let payload = try await fetchQWeatherJSON(QWeatherAirResponse.self, url: url)
+        guard payload.code == "200" else { throw WeatherProviderError.providerError(payload.code) }
+        return payload
+    }
+
+    private func fetchQWeatherCity(
+        config: QWeatherConfiguration,
+        location: String,
+        number: Int
+    ) async throws -> QWeatherCityResponse {
+        let language = Locale.current.language.languageCode?.identifier == "zh" ? "zh" : "en"
+        let url = try qweatherURL(
+            host: config.geoHost,
+            path: "/v2/city/lookup",
+            queryItems: [
+                URLQueryItem(name: "location", value: location),
+                URLQueryItem(name: "lang", value: language),
+                URLQueryItem(name: "number", value: String(number))
+            ],
+            apiKey: config.apiKey
+        )
+        let payload = try await fetchQWeatherJSON(QWeatherCityResponse.self, url: url)
+        guard payload.code == "200" else { throw WeatherProviderError.providerError(payload.code) }
+        return payload
+    }
+
+    private func qweatherURL(
+        host: String,
+        path: String,
+        queryItems: [URLQueryItem],
+        apiKey: String
+    ) throws -> URL {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = host
+        components.path = path
+        components.queryItems = queryItems + [URLQueryItem(name: "key", value: apiKey)]
+        guard let url = components.url else { throw WeatherProviderError.invalidURL }
+        return url
+    }
+
+    private func fetchQWeatherJSON<T: Decodable>(_ type: T.Type, url: URL) async throws -> T {
+        let (data, response) = try await session.data(from: url)
+        guard let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode) else {
+            throw WeatherProviderError.invalidResponse
+        }
+        return try decoder.decode(T.self, from: data)
+    }
+
+    private func nextQWeatherSunEvent(from values: [String]) -> Date? {
+        let now = Date()
+        for value in values {
+            if let date = parseQWeatherTime(value), date >= now {
+                return date
+            }
+        }
+        return values.last.flatMap(parseQWeatherTime)
+    }
+
+    private func parseQWeatherTime(_ value: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mmXXXXX"
+        if let date = formatter.date(from: value) { return date }
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ssXXXXX"
+        return formatter.date(from: value)
     }
 
     private func fetchOpenMeteoSnapshot(location: CLLocation) async throws -> LockScreenWeatherSnapshot {
@@ -1008,6 +1306,125 @@ private actor LockScreenWeatherProvider {
     }
 }
 
+private struct QWeatherConfiguration {
+    let apiKey: String
+    let host: String
+
+    init() {
+        apiKey = Defaults[.lockScreenWeatherQWeatherAPIKey]
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var rawHost = Defaults[.lockScreenWeatherQWeatherHost]
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if rawHost.hasPrefix("https://") { rawHost.removeFirst(8) }
+        if rawHost.hasPrefix("http://") { rawHost.removeFirst(7) }
+        if let slash = rawHost.firstIndex(of: "/") {
+            rawHost = String(rawHost[..<slash])
+        }
+        host = rawHost.isEmpty ? "devapi.qweather.com" : rawHost
+    }
+
+    /// 免费版与商业版使用不同的 API 主机，但地理编码统一走 geoapi。
+    var geoHost: String {
+        host == "devapi.qweather.com" || host == "api.qweather.com" ? "geoapi.qweather.com" : host
+    }
+}
+
+private struct QWeatherNowResponse: Decodable {
+    let code: String
+    let now: QWeatherNow?
+}
+
+private struct QWeatherNow: Decodable {
+    let temp: String
+    let icon: String
+    let text: String
+}
+
+private struct QWeatherDailyResponse: Decodable {
+    let code: String
+    let daily: [QWeatherDaily]?
+}
+
+private struct QWeatherDaily: Decodable {
+    let sunrise: String?
+    let sunset: String?
+    let tempMax: String
+    let tempMin: String
+}
+
+private struct QWeatherAirResponse: Decodable {
+    let code: String
+    let now: QWeatherAir?
+}
+
+private struct QWeatherAir: Decodable {
+    let aqi: String
+    let level: String
+}
+
+private struct QWeatherCityResponse: Decodable {
+    let code: String
+    let location: [QWeatherCity]?
+}
+
+private struct QWeatherCity: Decodable {
+    let name: String
+    let lat: String
+    let lon: String
+}
+
+private enum QWeatherSymbolMapper {
+    static func symbol(for iconCode: Int) -> String {
+        switch iconCode {
+        case 100: return "sun.max.fill"
+        case 150: return "moon.stars.fill"
+        case 101, 102, 103: return "cloud.sun.fill"
+        case 151, 152, 153: return "cloud.moon.fill"
+        case 104: return "cloud.fill"
+        case 300, 301, 350, 351: return "cloud.drizzle.fill"
+        case 302, 303, 304: return "cloud.bolt.rain.fill"
+        case 305...318, 399: return "cloud.rain.fill"
+        case 400...403, 407, 457: return "cloud.snow.fill"
+        case 404...406, 408...410, 456: return "cloud.sleet.fill"
+        case 500, 501, 509, 510, 514, 515: return "cloud.fog.fill"
+        case 502, 511...513: return "sun.haze.fill"
+        case 503, 504, 507, 508: return "smoke.fill"
+        case 200...213: return "wind"
+        case 900: return "thermometer.sun.fill"
+        case 901: return "snowflake"
+        case 902: return "thermometer"
+        case 999: return "questionmark.circle"
+        default: return "cloud.fill"
+        }
+    }
+
+    static func airQualityCategory(
+        aqi: Int,
+        level: Int?
+    ) -> LockScreenWeatherSnapshot.AirQualityInfo.Category {
+        if let level {
+            switch level {
+            case 1: return .good
+            case 2: return .fair
+            case 3: return .mildPollution
+            case 4: return .moderatePollution
+            case 5: return .heavyPollution
+            case 6: return .severePollution
+            default: break
+            }
+        }
+        switch aqi {
+        case ...50: return .good
+        case 51...100: return .fair
+        case 101...150: return .mildPollution
+        case 151...200: return .moderatePollution
+        case 201...300: return .heavyPollution
+        default: return .severePollution
+        }
+    }
+}
+
 private struct OpenMeteoGeocodingResponse: Decodable {
     struct Result: Decodable {
         let name: String
@@ -1022,6 +1439,9 @@ enum WeatherProviderError: Error {
     case invalidURL
     case invalidResponse
     case noData
+    case missingLocation
+    case missingAPIKey
+    case providerError(String)
 }
 
 private struct WTTRResponse: Decodable {

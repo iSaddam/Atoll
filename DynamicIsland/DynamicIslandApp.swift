@@ -713,6 +713,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Defaults.Keys.migrateMusicControlSlots()
         Defaults.Keys.migrateCapsLockTintMode()
         Defaults.Keys.migrateThirdPartyDDCIntegration()
+        Defaults.Keys.migrateLegacyMediaControllerSelection()
         LegacyFeatureDataCleanup.performIfNeeded()
 
         Defaults.publisher(.enableThirdPartyDDCIntegration, options: [])

@@ -42,15 +42,34 @@ enum SideLyricsLayout {
     static let combinedInset: CGFloat = 40
 }
 
-/// Whether the home view puts the compact calendar beside the music player
-/// while the player is on screen (#920).
-func calendarShownBesidePlayer() -> Bool {
-    Defaults[.showCalendar] && Defaults[.showCalendarBesideMusicPlayer]
+/// 首页是否至少启用了一个组件（日历或活动监视器）。
+func homeWidgetsEnabled() -> Bool {
+    Defaults[.showCalendar] || Defaults[.showActivityMonitor]
+}
+
+/// 当前实际显示的首页组件：选中的组件被关闭时自动回退到另一个已启用的组件。
+func resolvedHomeWidget() -> HomeWidget? {
+    let calendarEnabled = Defaults[.showCalendar]
+    let monitorEnabled = Defaults[.showActivityMonitor]
+    switch Defaults[.selectedHomeWidget] {
+    case .calendar:
+        if calendarEnabled { return .calendar }
+        return monitorEnabled ? .activityMonitor : nil
+    case .activityMonitor:
+        if monitorEnabled { return .activityMonitor }
+        return calendarEnabled ? .calendar : nil
+    }
+}
+
+/// Whether the home view puts its selected content (calendar, activity monitor…)
+/// beside the music player while the player is on screen (#920).
+func homeWidgetShownBesidePlayer() -> Bool {
+    homeWidgetsEnabled() && Defaults[.showCalendarBesideMusicPlayer]
 }
 
 func sideLyricsRequiredNotchWidth() -> CGFloat {
     guard Defaults[.enableLyrics],
-          !calendarShownBesidePlayer(),
+          !homeWidgetShownBesidePlayer(),
           !Defaults[.enableMinimalisticUI],
           Defaults[.showStandardMediaControls],
           (!Defaults[.autoHideInactiveNotchMediaPlayer] || MusicManager.shared.hasActiveSession)
@@ -85,7 +104,7 @@ enum HomeWidgetsLayout {
 /// Whether the music player, the compact calendar and the mirror are all on the home view.
 /// Mirrors the conditions ``NotchHomeView`` lays them out under.
 func homeWidgetsShareHomeView() -> Bool {
-    calendarShownBesidePlayer()
+    homeWidgetShownBesidePlayer()
         && Defaults[.showMirror]
         && WebcamManager.shared.cameraAvailable
         && !Defaults[.enableMinimalisticUI]
@@ -142,7 +161,7 @@ func enabledStandardTabCount() -> Int {
     var count = 0
 
     // Home tab
-    if Defaults[.showStandardMediaControls] || Defaults[.showCalendar] || Defaults[.showMirror] {
+    if Defaults[.showStandardMediaControls] || homeWidgetsEnabled() || Defaults[.showMirror] {
         count += 1
     }
 
@@ -196,6 +215,8 @@ private let minimalisticLyricsExtraHeight: CGFloat = 50
 /// Height the month calendar needs to show every week row at a readable size.
 /// 6 rows at ~27pt plus the title row, weekday row and the notch's own chrome.
 let calendarFullMonthNotchHeight: CGFloat = 340
+/// 首页活动监视器的完整高度：2×2 指标卡片需要比默认 200pt 更高的画布。
+let activityMonitorNotchHeight: CGFloat = 248
 let notchShadowPaddingStandard: CGFloat = 18
 let notchShadowPaddingMinimalistic: CGFloat = 12
 
@@ -240,14 +261,27 @@ let inlineLyricsLineHeight: CGFloat = 18
 /// regardless of the calendar, and sizes itself for them through its own resize
 /// publisher. Adding this line there would reserve room for a line the standard
 /// player is not drawing.
-/// Whether the home tab's calendar is the full-width ``StandaloneCalendarView``
-/// rather than the narrow ``CalendarView`` shown beside the music player. Only
-/// the standalone variant owns a month grid, and only it can spend extra height.
+/// Whether the home tab shows the full-width calendar (``StandaloneCalendarView``)
+/// rather than the narrow ``CalendarView`` beside the music player. Only the
+/// standalone variant shows the month grid and can spend extra height.
 ///
 /// Mirrors ``NotchHomeView.shouldShowMusicPlayer``, which stays the layout's own
 /// source of truth because SwiftUI tracks its `@Default` reads for invalidation.
 func standaloneCalendarActive() -> Bool {
-    guard Defaults[.showCalendar],
+    guard resolvedHomeWidget() == .calendar,
+          !Defaults[.enableMinimalisticUI]
+    else {
+        return false
+    }
+
+    let playerVisible = Defaults[.showStandardMediaControls]
+        && (!Defaults[.autoHideInactiveNotchMediaPlayer] || MusicManager.shared.hasActiveSession)
+    return !playerVisible
+}
+
+/// 首页活动监视器是否独占整行并需要更高的刘海。
+func standaloneActivityMonitorActive() -> Bool {
+    guard resolvedHomeWidget() == .activityMonitor,
           !Defaults[.enableMinimalisticUI]
     else {
         return false
@@ -270,7 +304,7 @@ func inlineLyricsAdjustedNotchSize(
     guard isHomeTabActive,
           !Defaults[.enableMinimalisticUI],
           Defaults[.enableLyrics],
-          calendarShownBesidePlayer(),
+          homeWidgetShownBesidePlayer(),
           Defaults[.showStandardMediaControls],
           (!Defaults[.autoHideInactiveNotchMediaPlayer] || MusicManager.shared.hasActiveSession)
     else {
