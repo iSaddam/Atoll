@@ -63,7 +63,7 @@ class MicrophoneMonitor: ObservableObject {
     func startMonitoring() {
         guard !isMonitoring else { return }
         
-        print("MicrophoneMonitor: 🟢 Starting microphone monitoring...")
+        Logger.log("MicrophoneMonitor: 🟢 Starting microphone monitoring...", category: .lifecycle)
         isMonitoring = true
         
         installSystemListeners()
@@ -76,7 +76,7 @@ class MicrophoneMonitor: ObservableObject {
     func stopMonitoring() {
         guard isMonitoring else { return }
         
-        print("MicrophoneMonitor: 🛑 Stopping monitoring...")
+        Logger.log("MicrophoneMonitor: 🛑 Stopping monitoring...", category: .lifecycle)
         isMonitoring = false
         
         removeSystemListeners()
@@ -110,7 +110,7 @@ class MicrophoneMonitor: ObservableObject {
             deactivationTask?.cancel()
             deactivationTask = nil
             if !isMicActive {
-                print("MicrophoneMonitor: 🔄 Microphone became ACTIVE")
+                Logger.log("MicrophoneMonitor: 🔄 Microphone became ACTIVE", category: .lifecycle)
                 withAnimation(.smooth) {
                     isMicActive = true
                 }
@@ -123,7 +123,7 @@ class MicrophoneMonitor: ObservableObject {
                 guard !Task.isCancelled, let self else { return }
                 self.deactivationTask = nil
                 if !self.isInputRunning() {
-                    print("MicrophoneMonitor: ⚪ Microphone INACTIVE (debounced)")
+                    Logger.log("MicrophoneMonitor: ⚪ Microphone INACTIVE (debounced)", category: .lifecycle)
                     withAnimation(.smooth) {
                         self.isMicActive = false
                     }
@@ -205,7 +205,7 @@ class MicrophoneMonitor: ObservableObject {
         removeDeviceListener()
         defaultInputDevice = device
         guard device != 0 else {
-            print("MicrophoneMonitor: ⚠️ No input device found")
+            Logger.log("MicrophoneMonitor: ⚠️ No input device found", category: .warning)
             return
         }
         

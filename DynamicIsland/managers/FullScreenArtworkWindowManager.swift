@@ -493,7 +493,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
         onDismiss = nil
         callback?()
 
-        print("[FullScreenArtworkWindowManager] Original wallpaper restored")
+        Logger.log("[FullScreenArtworkWindowManager] Original wallpaper restored", category: .lifecycle)
     }
 
     // MARK: - Artwork Pre-Cache
@@ -559,7 +559,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
         }
 
         let canSuspend = isShowing && isLiveWallpaperAllowed && activeLiveWallpaperFingerprint != nil
-        print("[FullScreenArtworkWindowManager] playback state -> isPlaying=\(isPlaying) showing=\(isShowing) liveAllowed=\(isLiveWallpaperAllowed) fingerprint=\(activeLiveWallpaperFingerprint ?? "nil")")
+        Logger.log("[FullScreenArtworkWindowManager] playback state -> isPlaying=\(isPlaying) showing=\(isShowing) liveAllowed=\(isLiveWallpaperAllowed) fingerprint=\(activeLiveWallpaperFingerprint ?? "nil")", category: .lifecycle)
 
         if isPlaying {
             resumeWallpaperAgentIfNeeded()
@@ -577,7 +577,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
             }
         }
         hasSuspendedWallpaperAgent = anySucceeded
-        print("[FullScreenArtworkWindowManager] SIGSTOP wallpaper processes -> anySucceeded=\(anySucceeded)")
+        Logger.log("[FullScreenArtworkWindowManager] SIGSTOP wallpaper processes -> anySucceeded=\(anySucceeded)", category: .lifecycle)
     }
 
     private func resumeWallpaperAgentIfNeeded() {
@@ -586,7 +586,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
             _ = signalProcess(name: name, signalFlag: "-CONT")
         }
         hasSuspendedWallpaperAgent = false
-        print("[FullScreenArtworkWindowManager] SIGCONT wallpaper processes")
+        Logger.log("[FullScreenArtworkWindowManager] SIGCONT wallpaper processes", category: .lifecycle)
     }
 
     @discardableResult
@@ -601,7 +601,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
             task.waitUntilExit()
             return task.terminationStatus == 0
         } catch {
-            print("[FullScreenArtworkWindowManager] killall \(signalFlag) \(name) threw: \(error)")
+            Logger.log("[FullScreenArtworkWindowManager] killall \(signalFlag) \(name) threw: \(error)", category: .error)
             return false
         }
     }
@@ -665,7 +665,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
                 showWallpaperTransition(on: screen, imageURL: wallpaperURL)
 
                 guard applyStaticWallpaper(imageURL: wallpaperURL) else {
-                    print("[FullScreenArtworkWindowManager] Failed to set desktop image")
+                    Logger.log("[FullScreenArtworkWindowManager] Failed to set desktop image", category: .error)
                     hideWallpaperTransition()
                     return
                 }
@@ -708,7 +708,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
             scheduleWallpaperTransitionHide(after: .milliseconds(900))
         }
 
-        print("[FullScreenArtworkWindowManager] Artwork applied as wallpaper")
+        Logger.log("[FullScreenArtworkWindowManager] Artwork applied as wallpaper", category: .lifecycle)
     }
 
     private func refreshPresentationForCurrentTrack() {
@@ -995,7 +995,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
             showWallpaperTransition(on: screen, imageURL: url)
         }
         guard applyStaticWallpaper(imageURL: url) else {
-            print("[FullScreenArtworkWindowManager] Failed to apply deferred static fallback")
+            Logger.log("[FullScreenArtworkWindowManager] Failed to apply deferred static fallback", category: .error)
             hideWallpaperTransition()
             return
         }
@@ -1085,7 +1085,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
                 self.pendingFallbackWallpaperKey = nil
                 self.restartWallpaperAgent()
                 self.scheduleHideVideoWindow(after: .milliseconds(950), expectedURL: videoURL)
-                print("[FullScreenArtworkWindowManager] Live wallpaper applied")
+                Logger.log("[FullScreenArtworkWindowManager] Live wallpaper applied", category: .lifecycle)
             }
         }
     }
@@ -1723,7 +1723,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
         do {
             try backupData.write(to: storeURL, options: .atomic)
         } catch {
-            print("[FullScreenArtworkWindowManager] Failed to restore plist: \(error)")
+            Logger.log("[FullScreenArtworkWindowManager] Failed to restore plist: \(error)", category: .error)
             return false
         }
         guard (try? Data(contentsOf: storeURL)) == backupData else { return false }
@@ -1771,7 +1771,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
                 staticWallpaperScreenKeys.insert(screenKey(screen))
                 anySucceeded = true
             } catch {
-                print("[FullScreenArtworkWindowManager] setDesktopImageURL failed: \(error)")
+                Logger.log("[FullScreenArtworkWindowManager] setDesktopImageURL failed: \(error)", category: .error)
             }
         }
         if anySucceeded {
@@ -1797,7 +1797,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
             do {
                 try ws.setDesktopImageURL(url, for: screen, options: options)
             } catch {
-                print("[FullScreenArtworkWindowManager] Failed to restore desktop image: \(error)")
+                Logger.log("[FullScreenArtworkWindowManager] Failed to restore desktop image: \(error)", category: .error)
             }
             if ws.desktopImageURL(for: screen)?.standardizedFileURL != url.standardizedFileURL {
                 restoredAll = false
@@ -1997,7 +1997,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
         }
         // On failure the store backup stays on disk so the next session can still restore it.
         if !restored {
-            print("[FullScreenArtworkWindowManager] Wallpaper restore incomplete; keeping backup")
+            Logger.log("[FullScreenArtworkWindowManager] Wallpaper restore incomplete; keeping backup", category: .lifecycle)
         }
 
         appliedStaticWallpaper = false

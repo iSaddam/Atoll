@@ -48,6 +48,8 @@ final class TidalController: FilteredNowPlayingController {
         )
     }
 
+    override var playbackModesAreMenuDriven: Bool { true }
+
     /// Browsers can become macOS' foreground Now Playing client without
     /// stopping TIDAL's audio. In that case keep TIDAL's last state instead of
     /// replacing it with an idle placeholder. Muted videos never become an

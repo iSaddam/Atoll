@@ -119,9 +119,9 @@ extension MediaControllerType {
         case .nowPlaying:
             return String(localized: "Works with most media apps, including browsers, to detect what's playing. Note: This may be removed in a future macOS version.")
         case .netEaseCloudMusic:
-            return String(localized: "Uses macOS Now Playing when the NetEase Cloud Music desktop app is the active media source.")
+            return String(localized: "Uses macOS Now Playing when the NetEase Cloud Music desktop app is the active media source. Like, shuffle and repeat work through the app's menu bar controls with Accessibility permission.")
         case .qqMusic:
-            return String(localized: "Uses macOS Now Playing when the QQ Music desktop app is the active media source.")
+            return String(localized: "Uses macOS Now Playing when the QQ Music desktop app is the active media source. Like, shuffle and repeat work through the app's Playback Control menu with Accessibility permission.")
         case .spotify:
             return String(localized: "Connects directly to the Spotify app.")
         case .appleMusic:

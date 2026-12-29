@@ -128,9 +128,18 @@ class SettingsWindowController: NSWindowController {
     
     private func relinquishFocus() {
         window?.orderOut(nil)
+        releaseContent()
         
         // Set app back to accessory mode immediately
         NSApp.setActivationPolicy(.accessory)
+    }
+
+    /// 释放 SwiftUI 设置页视图树：隐藏窗口里的 Form 仍会保留整棵视图并继续响应状态变化，
+    /// 下次打开时由 `showWindow()` 重新构建即可，避免设置页在关闭后长期占用内存。
+    private func releaseContent() {
+        guard hasContent, let window else { return }
+        window.contentView = nil
+        hasContent = false
     }
     
     deinit {

@@ -59,8 +59,6 @@ Also with thanks to
 [SkyLightWindow](https://github.com/Lakr233/SkyLightWindow) (lock screen windows),
 [rtaudio](https://github.com/ZephyrCodesStuff/rtaudio) (music visualizer),
 [DynamicNotch](https://github.com/jackson-storm/DynamicNotch) (battery HUDs),
-[OpenUsage](https://github.com/robinebers/openusage) (LLM usage tracking),
-[OpenRouter](https://openrouter.ai) (model pricing),
 [Open-Meteo](https://open-meteo.com) (weather),
 [Alcove](https://tryalcove.com) (inspiration for Minimalistic Mode and lock screen widgets),
 and the Fingerprint Scan animation by Eddy Gann via LottieFiles.

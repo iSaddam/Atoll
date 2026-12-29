@@ -124,7 +124,7 @@ class LockScreenManager: ObservableObject {
     // MARK: - Initialization
     private init() {
         setupObservers()
-        print("LockScreenManager: 🔒 Initialized")
+        Logger.log("LockScreenManager: 🔒 Initialized", category: .lifecycle)
     }
     
     deinit {
@@ -212,7 +212,7 @@ class LockScreenManager: ObservableObject {
             powerKeyMonitors.append(globalMonitor)
         }
 
-        print("LockScreenManager: ✅ Observers registered for lock/unlock events")
+        Logger.log("LockScreenManager: ✅ Observers registered for lock/unlock events", category: .success)
     }
 
     private func handlePowerKeyEvent() {
@@ -272,10 +272,10 @@ class LockScreenManager: ObservableObject {
     
     @objc private func screenLocked() {
         guard !isLocked else {
-            print("[\(timestamp())] LockScreenManager: 🔁 Duplicate LOCK event ignored")
+            Logger.log("[\(timestamp())] LockScreenManager: 🔁 Duplicate LOCK event ignored", category: .lifecycle)
             return
         }
-        print("[\(timestamp())] LockScreenManager: 🔒 Screen LOCKED event received")
+        Logger.log("[\(timestamp())] LockScreenManager: 🔒 Screen LOCKED event received", category: .lifecycle)
         Logger.log("LockScreenManager: Screen locked", category: .lifecycle)
         LockSoundPlayer.shared.playLockChime()
         LockScreenDisplayContextProvider.shared.refresh(reason: "screen-locked")
@@ -303,7 +303,7 @@ class LockScreenManager: ObservableObject {
         }
         
         // Show panel FIRST (creates and shows window on lock screen)
-        print("[\(timestamp())] LockScreenManager: 🎵 Showing lock screen panel")
+        Logger.log("[\(timestamp())] LockScreenManager: 🎵 Showing lock screen panel", category: .lifecycle)
         LockScreenPanelManager.shared.showPanel()
         updateNativeHUDSuppression()
         LockScreenLiveActivityWindowManager.shared.showLocked()
@@ -311,23 +311,23 @@ class LockScreenManager: ObservableObject {
         
         // THEN trigger lock icon in Atoll (only if enabled in settings)
         if Defaults[.enableLockScreenLiveActivity] {
-            print("[\(timestamp())] LockScreenManager: 🔴 Starting lock icon live activity")
+            Logger.log("[\(timestamp())] LockScreenManager: 🔴 Starting lock icon live activity", category: .lifecycle)
             coordinator.toggleExpandingView(status: true, type: .lockScreen)
         } else {
-            print("[\(timestamp())] LockScreenManager: ⏭️ Lock icon disabled in settings")
+            Logger.log("[\(timestamp())] LockScreenManager: ⏭️ Lock icon disabled in settings", category: .lifecycle)
         }
         
         startLockStatePolling()
 
-        print("[\(timestamp())] LockScreenManager: ✅ Lock screen activated")
+        Logger.log("[\(timestamp())] LockScreenManager: ✅ Lock screen activated", category: .success)
     }
 
     @objc private func screenUnlocked() {
         guard isLocked else {
-            print("[\(timestamp())] LockScreenManager: 🔁 Unlock event ignored (already unlocked)")
+            Logger.log("[\(timestamp())] LockScreenManager: 🔁 Unlock event ignored (already unlocked)", category: .lifecycle)
             return
         }
-        print("[\(timestamp())] LockScreenManager: 🔓 Screen UNLOCKED event received")
+        Logger.log("[\(timestamp())] LockScreenManager: 🔓 Screen UNLOCKED event received", category: .lifecycle)
         Logger.log("LockScreenManager: Screen unlocked", category: .lifecycle)
         LockSoundPlayer.shared.playUnlockChime()
         LockScreenDisplayContextProvider.shared.refresh(reason: "screen-unlocked")
@@ -372,7 +372,7 @@ class LockScreenManager: ObservableObject {
         }
         
         // Hide panel window immediately and synchronously
-        print("[\(timestamp())] LockScreenManager: 🚪 Hiding panel window")
+        Logger.log("[\(timestamp())] LockScreenManager: 🚪 Hiding panel window", category: .lifecycle)
         LockScreenPanelManager.shared.hidePanel()
         FullScreenArtworkWindowManager.shared.hide()
         LockScreenLiveActivityWindowManager.shared.showUnlockAndScheduleHide()
@@ -390,7 +390,7 @@ class LockScreenManager: ObservableObject {
             }
         }
         
-        print("[\(self.timestamp())] LockScreenManager: ✅ Lock screen deactivated")
+        Logger.log("[\(self.timestamp())] LockScreenManager: ✅ Lock screen deactivated", category: .success)
     }
     
     // MARK: - Lock State Polling
@@ -409,7 +409,7 @@ class LockScreenManager: ObservableObject {
         return session["CGSSessionScreenIsLocked"] as? Bool ?? false
     }
 
-    /// Starts the twice-a-second poll of the canonical session lock state.
+    /// Starts the once-a-second poll of the canonical session lock state.
     ///
     /// Runs only while this manager believes the Mac is locked, and does two
     /// things on each tick: fires `screenUnlocked()` as soon as the OS reports
@@ -419,12 +419,12 @@ class LockScreenManager: ObservableObject {
         lockStatePollTask?.cancel()
         lockStatePollTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(500))
+                try? await Task.sleep(for: .seconds(1))
                 if Task.isCancelled { return }
                 await MainActor.run {
                     guard let self, self.isLocked else { return }
                     if !Self.isSessionScreenLocked() {
-                        print("[\(self.timestamp())] LockScreenManager: 🔓 Polling detected unlock ahead of notification")
+                        Logger.log("[\(self.timestamp())] LockScreenManager: 🔓 Polling detected unlock ahead of notification", category: .lifecycle)
                         self.screenUnlocked()
                         return
                     }

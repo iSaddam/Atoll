@@ -58,11 +58,6 @@ func notchTabContentSize(
             // `notchState`.
             size.height = max(size.height, Defaults[.calendarViewMode].notchHeight)
         }
-    case .colorPicker, .llmUsage:
-        // The usage tab was given its own height once and had it taken back
-        // again upstream (5d4233f, "keep the usage tab at the normal tab
-        // height"); it takes the standard height like these do.
-        break
     }
 
     // The rail takes its width out of the content. The tab-count minimum in

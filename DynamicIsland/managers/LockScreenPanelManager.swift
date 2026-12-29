@@ -48,7 +48,7 @@ class LockScreenPanelManager {
     private var cancellables = Set<AnyCancellable>()
 
     private init() {
-        print("[\(timestamp())] LockScreenPanelManager: initialized")
+        Logger.log("[\(timestamp())] LockScreenPanelManager: initialized", category: .lifecycle)
         registerScreenChangeObservers()
         observeDefaultChanges()
     }
@@ -100,16 +100,16 @@ class LockScreenPanelManager {
     }
 
     func showPanel() {
-        print("[\(timestamp())] LockScreenPanelManager: showPanel")
+        Logger.log("[\(timestamp())] LockScreenPanelManager: showPanel", category: .lifecycle)
 
         guard Defaults[.enableLockScreenMediaWidget] else {
-            print("[\(timestamp())] LockScreenPanelManager: widget disabled")
+            Logger.log("[\(timestamp())] LockScreenPanelManager: widget disabled", category: .lifecycle)
             hidePanel()
             return
         }
 
         guard let screen = currentScreen() else {
-            print("[\(timestamp())] LockScreenPanelManager: no main screen available")
+            Logger.log("[\(timestamp())] LockScreenPanelManager: no main screen available", category: .lifecycle)
             return
         }
 
@@ -182,7 +182,7 @@ class LockScreenPanelManager {
             self.panelAnimator.isPresented = true
         }
 
-        print("[\(timestamp())] LockScreenPanelManager: panel visible")
+        Logger.log("[\(timestamp())] LockScreenPanelManager: panel visible", category: .lifecycle)
     }
 
     func updatePanelSize(
@@ -267,18 +267,18 @@ class LockScreenPanelManager {
             || panelWindow?.contentView == nil
         guard isMissing else { return }
 
-        print("[\(timestamp())] LockScreenPanelManager: panel missing while locked, re-presenting")
+        Logger.log("[\(timestamp())] LockScreenPanelManager: panel missing while locked, re-presenting", category: .lifecycle)
         showPanel()
     }
 
     func hidePanel() {
-        print("[\(timestamp())] LockScreenPanelManager: hidePanel")
+        Logger.log("[\(timestamp())] LockScreenPanelManager: hidePanel", category: .lifecycle)
 
         panelAnimator.isPresented = false
         hideTask?.cancel()
 
         guard let window = panelWindow else {
-            print("LockScreenPanelManager: no panel to hide")
+            Logger.log("LockScreenPanelManager: no panel to hide", category: .lifecycle)
             publishPanelFrame(nil)
             return
         }
@@ -290,7 +290,7 @@ class LockScreenPanelManager {
                 window?.orderOut(nil)
                 window?.contentView = nil
                 self.publishPanelFrame(nil)
-                print("[\(self.timestamp())] LockScreenPanelManager: panel hidden")
+                Logger.log("[\(self.timestamp())] LockScreenPanelManager: panel hidden", category: .lifecycle)
             }
         }
     }
@@ -309,7 +309,7 @@ class LockScreenPanelManager {
             animated: false
         )
 
-        print("[\(timestamp())] LockScreenPanelManager: realigned window due to \(reason)")
+        Logger.log("[\(timestamp())] LockScreenPanelManager: realigned window due to \(reason)", category: .lifecycle)
     }
 
     private func observeDefaultChanges() {

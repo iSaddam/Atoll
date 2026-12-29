@@ -35,6 +35,23 @@ let appVersion = "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as
 let temporaryDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
 let spacing: CGFloat = 16
 
+/// 实时波形采集与播放器生命周期监听共用的目标音频应用列表。
+let audioTapTargetBundleIDs: [String] = [
+    "com.apple.Music",
+    "com.spotify.client",
+    "com.amazon.music",
+    "com.netease.163music",
+    "com.tencent.QQMusicMac",
+    "sh.cider.genten.mac",
+    "com.apple.Safari",
+    "com.tidal.desktop",
+    "tv.plex.plexamp",
+    "com.roon.Roon",
+    "com.audirvana.Audirvana-Studio",
+    "com.vox.vox",
+    "com.coppertino.Vox",
+]
+
 struct CustomVisualizer: Codable, Hashable, Equatable, Defaults.Serializable {
     let UUID: UUID
     var name: String
@@ -104,9 +121,9 @@ struct CustomIdleAnimation: Codable, Hashable, Equatable, Defaults.Serializable,
     func getTransformConfig() -> AnimationTransformConfig {
         let override = Defaults[.animationTransformOverrides][id.uuidString]
         if let override = override {
-            print("📋 [CustomIdleAnimation] Found override for '\(name)': \(override)")
+            Logger.log("📋 [CustomIdleAnimation] Found override for '\(name)': \(override)", category: .debug)
         } else {
-            print("📋 [CustomIdleAnimation] No override for '\(name)', using default")
+            Logger.log("📋 [CustomIdleAnimation] No override for '\(name)', using default", category: .debug)
         }
         return override ?? .default
     }
@@ -224,25 +241,6 @@ enum ThirdPartyCalendarApp: String, CaseIterable, Codable, Defaults.Serializable
         switch self {
         case .fantastical: return .red
         case .notionCalendar: return .blue
-        }
-    }
-}
-
-enum ColorPickerDisplayMode: String, CaseIterable, Codable, Defaults.Serializable {
-    case popover = "popover"     // Traditional popover attached to button
-    case panel = "panel"         // Floating panel near notch
-    
-    var displayName: String {
-        switch self {
-        case .popover: return String(localized: "Popover")
-        case .panel: return String(localized: "Panel")
-        }
-    }
-    
-    var description: String {
-        switch self {
-        case .popover: return String(localized: "Shows color picker as a dropdown attached to the color picker button")
-        case .panel: return String(localized: "Shows color picker in a floating panel near the notch")
         }
     }
 }
@@ -791,7 +789,6 @@ extension Defaults.Keys {
     static let enableLockScreenWeatherWidget = Key<Bool>("enableLockScreenWeatherWidget", default: true)
     static let enableLockScreenFocusWidget = Key<Bool>("enableLockScreenFocusWidget", default: true)
     static let siriResponsivenessMode = Key<SiriResponsivenessMode>("siriResponsivenessMode", default: .automatic)
-    static let enableLockScreenReminderWidget = Key<Bool>("enableLockScreenReminderWidget", default: true)
     static let lockScreenWeatherRefreshInterval = Key<TimeInterval>("lockScreenWeatherRefreshInterval", default: 30 * 60)
     static let lockScreenWeatherShowsLocation = Key<Bool>("lockScreenWeatherShowsLocation", default: true)
     static let lockScreenWeatherShowsSunrise = Key<Bool>("lockScreenWeatherShowsSunrise", default: true)
@@ -837,8 +834,6 @@ extension Defaults.Keys {
     static let lockScreenMusicFullscreenVideoArtwork = Key<Bool>("lockScreenMusicFullscreenVideoArtwork", default: true)
     static let lockScreenUseArtworkLayoutOverFullscreenCanvas = Key<Bool>("lockScreenShowCenteredAlbumArtOverFullscreenCanvas", default: true)
     static let lockScreenReminderChipStyle = Key<LockScreenReminderChipStyle>("lockScreenReminderChipStyle", default: .eventColor)
-    static let lockScreenReminderWidgetHorizontalAlignment = Key<String>("lockScreenReminderWidgetHorizontalAlignment", default: "center")
-    static let lockScreenReminderWidgetVerticalOffset = Key<Double>("lockScreenReminderWidgetVerticalOffset", default: 0)
     static let lockScreenShowCalendarEvent = Key<Bool>("lockScreenShowCalendarEvent", default: true)
     static let lockScreenCalendarEventLookaheadWindow = Key<String>("lockScreenCalendarEventLookaheadWindow", default: "3h")
     static let lockScreenCalendarSelectionMode = Key<String>("lockScreenCalendarSelectionMode", default: "all")
@@ -952,20 +947,6 @@ extension Defaults.Keys {
     static let useBluetoothHUD3DIcon = Key<Bool>("useBluetoothHUD3DIcon", default: true)
     static let showAirPodsListeningModeChanges = Key<Bool>("showAirPodsListeningModeChanges", default: true)
     
-    // MARK: LLM Usage Feature
-    static let enableLLMUsageFeature = Key<Bool>("enableLLMUsageFeature", default: false)
-    static let enableUsageRemainingDisplay = Key<Bool>("enableUsageRemainingDisplay", default: false)
-    static let enableClaudeProvider = Key<Bool>("enableClaudeProvider", default: true)
-    static let enableCodexProvider = Key<Bool>("enableCodexProvider", default: true)
-    static let enableCopilotProvider = Key<Bool>("enableCopilotProvider", default: false)
-    static let copilotHost = Key<String>("copilotHost", default: "github.com")
-    static let enableCursorProvider = Key<Bool>("enableCursorProvider", default: true)
-    static let enableAntigravityProvider = Key<Bool>("enableAntigravityProvider", default: true)
-    static let enableNewAPIProvider = Key<Bool>("enableNewAPIProvider", default: false)
-    static let enableOpenRouterProvider = Key<Bool>("enableOpenRouterProvider", default: false)
-    static let enableDeepSeekProvider = Key<Bool>("enableDeepSeekProvider", default: false)
-    static let openRouterUsageAnalytics = Key<Bool>("openRouterUsageAnalytics", default: false)
-    static let newAPIAccounts = Key<[NewAPIAccount]>("newAPIAccounts", default: [])
     // MARK: Tab Bar
     static let tabBarPosition = Key<TabBarPosition>("tabBarPosition", default: .top)
     static let tabSwitchOnHover = Key<Bool>("tabSwitchOnHover", default: false)
@@ -988,13 +969,6 @@ extension Defaults.Keys {
     static let caffeinateDefaultDuration = Key<CaffeinateDuration>("caffeinateDefaultDuration", default: .indefinite)
     static let caffeinateKeepsDisplayAwake = Key<Bool>("caffeinateKeepsDisplayAwake", default: true)
 
-    // MARK: ColorPicker Feature
-    static let enableColorPickerFeature = Key<Bool>("enableColorPickerFeature", default: true)
-    static let showColorFormats = Key<Bool>("showColorFormats", default: true)
-    static let colorPickerDisplayMode = Key<ColorPickerDisplayMode>("colorPickerDisplayMode", default: .panel)
-    static let colorHistorySize = Key<Int>("colorHistorySize", default: 10)
-    static let showColorPickerIcon = Key<Bool>("showColorPickerIcon", default: true)
-    
     // MARK: Cleaning Toggles
     // These only control whether the icons show in the notch (opt-in). Whether a cleaning mode
     // is active is runtime state and intentionally not persisted.

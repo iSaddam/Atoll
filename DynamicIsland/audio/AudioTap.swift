@@ -126,22 +126,6 @@ class AudioTap: NSObject {
     // Debounce restart requests
     private var pendingRestartWorkItem: DispatchWorkItem?
 
-    private let targetBundleIDs = [
-        "com.apple.Music",
-        "com.spotify.client",
-        "com.amazon.music",
-        "com.netease.163music",
-        "com.tencent.QQMusicMac",
-        "sh.cider.genten.mac",
-        "com.apple.Safari",
-        "com.tidal.desktop",
-        "tv.plex.plexamp",
-        "com.roon.Roon",
-        "com.audirvana.Audirvana-Studio",
-        "com.vox.vox",
-        "com.coppertino.Vox",
-    ]
-
     private override init() {
         super.init()
     }
@@ -204,7 +188,7 @@ class AudioTap: NSObject {
                   Defaults[.enableRealTimeWaveform] else { return }
             let targets = Set(self.resolveTargetProcessObjects(verbose: false))
             guard targets != self.attemptedProcessObjects else { return }
-            print("🔄 [AudioTap] Target audio processes changed, rebuilding tap")
+            Logger.log("🔄 [AudioTap] Target audio processes changed, rebuilding tap", category: .performance)
             DispatchQueue.main.async {
                 self.restartCapture()
             }
@@ -215,7 +199,7 @@ class AudioTap: NSObject {
         if status == noErr {
             processListListener = listener
         } else {
-            print("⚠️ [AudioTap] Could not observe audio process list (\(status))")
+            Logger.log("⚠️ [AudioTap] Could not observe audio process list (\(status))", category: .error)
         }
     }
 
@@ -230,7 +214,7 @@ class AudioTap: NSObject {
     
     private func startCaptureSync() {
         guard !captureIsRunning else {
-            print("⚠️ [AudioTap] Capture already running, skipping start")
+            Logger.log("⚠️ [AudioTap] Capture already running, skipping start", category: .warning)
             return
         }
 
@@ -238,7 +222,7 @@ class AudioTap: NSObject {
         attemptedProcessObjects = Set(sortedTargetProcessObjects)
 
         if sortedTargetProcessObjects.isEmpty {
-            print("⚠️ [AudioTap] None of our target apps are running right now.")
+            Logger.log("⚠️ [AudioTap] None of our target apps are running right now.", category: .warning)
             return
         }
 
@@ -247,15 +231,15 @@ class AudioTap: NSObject {
         description.isMixdown = true
         description.isMono = true
         
-        print("📋 [AudioTap] Creating tap for \(sortedTargetProcessObjects.count) processes: \(sortedTargetProcessObjects)")
+        Logger.log("📋 [AudioTap] Creating tap for \(sortedTargetProcessObjects.count) processes: \(sortedTargetProcessObjects)", category: .performance)
 
         tapID = AudioObjectID(kAudioObjectUnknown)
         var status = AudioHardwareCreateProcessTap(description, &tapID)
         guard status == noErr else {
-            print("🛑 [AudioTap] Tap Error: \(status) (\(fourCharCodeToString(status)))")
+            Logger.log("🛑 [AudioTap] Tap Error: \(status) (\(fourCharCodeToString(status)))", category: .error)
             return
         }
-        print("✅ [AudioTap] Created process tap with ID: \(tapID)")
+        Logger.log("✅ [AudioTap] Created process tap with ID: \(tapID)", category: .success)
 
         // Get the tap's unique hardware UID
         var tapUID: CFString = "" as CFString
@@ -270,11 +254,11 @@ class AudioTap: NSObject {
             AudioObjectGetPropertyData(tapID, &propertyAddress, 0, nil, &propertySize, uidPtr)
         }
         guard status == noErr else {
-            print("🛑 [AudioTap] UID Error: \(status) (\(fourCharCodeToString(status)))")
+            Logger.log("🛑 [AudioTap] UID Error: \(status) (\(fourCharCodeToString(status)))", category: .error)
             cleanupPartialSetup()
             return
         }
-        print("✅ [AudioTap] Got tap UID: \(tapUID)")
+        Logger.log("✅ [AudioTap] Got tap UID: \(tapUID)", category: .success)
 
         // Create the Aggregate Device (a "virtual microphone" that we can route the tap into)
         let tapList = [[kAudioSubTapUIDKey: tapUID]]
@@ -289,22 +273,22 @@ class AudioTap: NSObject {
         status = AudioHardwareCreateAggregateDevice(
             aggregateDict as CFDictionary, &aggregateDeviceID)
         guard status == noErr else {
-            print("🛑 [AudioTap] Aggregate Error: \(status) (\(fourCharCodeToString(status)))")
+            Logger.log("🛑 [AudioTap] Aggregate Error: \(status) (\(fourCharCodeToString(status)))", category: .error)
             cleanupPartialSetup()
             return
         }
-        print("✅ [AudioTap] Created aggregate device with ID: \(aggregateDeviceID)")
+        Logger.log("✅ [AudioTap] Created aggregate device with ID: \(aggregateDeviceID)", category: .success)
 
         // Bind the Callback to the device
         let selfPointer = Unmanaged.passUnretained(self).toOpaque()
         status = AudioDeviceCreateIOProcID(aggregateDeviceID, audioIOProc, selfPointer, &ioProcID)
 
         guard status == noErr, let validIOProcID = ioProcID else {
-            print("🛑 [AudioTap] IOProc Error: \(status) (\(fourCharCodeToString(status)))")
+            Logger.log("🛑 [AudioTap] IOProc Error: \(status) (\(fourCharCodeToString(status)))", category: .error)
             cleanupPartialSetup()
             return
         }
-        print("✅ [AudioTap] Created IO proc")
+        Logger.log("✅ [AudioTap] Created IO proc", category: .success)
 
         // From here on the tap, aggregate and IOProc exist, so a stop must tear them down
         // even if IO has not started yet.
@@ -343,7 +327,7 @@ class AudioTap: NSObject {
             guard let processBundleIdentifier = getBundleIdentifier(for: processObject),
                   let targetBundleIdentifier = AudioTapTargetMatcher.targetBundleIdentifier(
                     for: processBundleIdentifier,
-                    among: targetBundleIDs
+                    among: audioTapTargetBundleIDs
                   ) else {
                 continue
             }
@@ -352,7 +336,7 @@ class AudioTap: NSObject {
                 bundleIdentifier: targetBundleIdentifier,
                 bluetoothOutputActive: bluetoothOutputActive
             ) {
-                if verbose { print("⏭️ [AudioTap] Bluetooth output active — skipping Spotify tap to preserve AirPods media control") }
+                if verbose { Logger.log("⏭️ [AudioTap] Bluetooth output active — skipping Spotify tap to preserve AirPods media control", category: .performance) }
                 continue
             }
 
@@ -360,7 +344,7 @@ class AudioTap: NSObject {
             bundleIdentifierByProcessObject[processObject] = processBundleIdentifier
             if verbose {
                 let pidDescription = getPID(for: processObject).map(String.init) ?? "unknown"
-                print("🎯 [AudioTap] Found audio process \(processBundleIdentifier) with PID: \(pidDescription), AudioObjectID: \(processObject)")
+                Logger.log("🎯 [AudioTap] Found audio process \(processBundleIdentifier) with PID: \(pidDescription), AudioObjectID: \(processObject)", category: .performance)
             }
         }
 
@@ -368,7 +352,7 @@ class AudioTap: NSObject {
         // whose CoreAudio process does not publish a bundle identifier.
         for app in NSWorkspace.shared.runningApplications {
             guard let bundleIdentifier = app.bundleIdentifier,
-                  targetBundleIDs.contains(bundleIdentifier) else { continue }
+                  audioTapTargetBundleIDs.contains(bundleIdentifier) else { continue }
             if shouldSkipSpotifyTap(
                 bundleIdentifier: bundleIdentifier,
                 bluetoothOutputActive: bluetoothOutputActive
@@ -378,7 +362,7 @@ class AudioTap: NSObject {
             if let processObject = getAudioObjectID(for: app.processIdentifier),
                targetProcessObjects.insert(processObject).inserted {
                 bundleIdentifierByProcessObject[processObject] = bundleIdentifier
-                if verbose { print("🎯 [AudioTap] Found \(app.localizedName ?? "App") with PID: \(app.processIdentifier), AudioObjectID: \(processObject)") }
+                if verbose { Logger.log("🎯 [AudioTap] Found \(app.localizedName ?? "App") with PID: \(app.processIdentifier), AudioObjectID: \(processObject)", category: .performance) }
             }
         }
 
@@ -424,13 +408,13 @@ class AudioTap: NSObject {
         let status = AudioObjectAddPropertyListenerBlock(deviceID, &address, audioQueue, listener)
         guard status == noErr else {
             // Nothing else would start IO, so start now; flat buffers recover on the next rebuild.
-            print("⚠️ [AudioTap] Could not observe aggregate readiness (\(status)), starting now")
+            Logger.log("⚠️ [AudioTap] Could not observe aggregate readiness (\(status)), starting now", category: .error)
             startIO(ioProcID)
             return
         }
         aliveListener = listener
         aliveListenerDeviceID = deviceID
-        print("⏳ [AudioTap] Waiting for aggregate device to become alive")
+        Logger.log("⏳ [AudioTap] Waiting for aggregate device to become alive", category: .performance)
 
         // It may have come alive between the first check and installing the listener.
         if Self.isDeviceAlive(deviceID) {
@@ -450,7 +434,7 @@ class AudioTap: NSObject {
     private func startIO(_ ioProcID: AudioDeviceIOProcID) {
         let status = AudioDeviceStart(aggregateDeviceID, ioProcID)
         guard status == noErr else {
-            print("🛑 [AudioTap] Start Error: \(status) (\(fourCharCodeToString(status)))")
+            Logger.log("🛑 [AudioTap] Start Error: \(status) (\(fourCharCodeToString(status)))", category: .error)
             stopCaptureSync()
             return
         }
@@ -464,7 +448,7 @@ class AudioTap: NSObject {
             self?.updateTimer = timer
         }
 
-        print("🟢 [AudioTap] CoreAudio CATap flowing through Aggregate Device!")
+        Logger.log("🟢 [AudioTap] CoreAudio CATap flowing through Aggregate Device!", category: .performance)
     }
 
     private func shouldSkipSpotifyTap(
@@ -503,7 +487,7 @@ class AudioTap: NSObject {
         // Debounce: wait 500ms before actually restarting
         let workItem = DispatchWorkItem { [weak self] in
             self?.audioQueue.async {
-                print("🔄 [AudioTap] Restarting capture...")
+                Logger.log("🔄 [AudioTap] Restarting capture...", category: .performance)
                 self?.stopCaptureSync()
                 // Small delay to let CoreAudio fully release resources
                 Thread.sleep(forTimeInterval: 0.1)
@@ -511,7 +495,7 @@ class AudioTap: NSObject {
                 // waveform can be switched off during the debounce window, and a stale
                 // restart must not bring capture back up behind the user's back.
                 guard Defaults[.enableRealTimeWaveform] else {
-                    print("⏹️ [AudioTap] Waveform disabled during restart, staying stopped")
+                    Logger.log("⏹️ [AudioTap] Waveform disabled during restart, staying stopped", category: .performance)
                     return
                 }
                 self?.startCaptureSync()
@@ -567,7 +551,7 @@ class AudioTap: NSObject {
             self?.displayMagnitudes = Array(repeating: 0, count: 6)
         }
 
-        print("🔴 [AudioTap] CoreAudio CATap capture stopped")
+        Logger.log("🔴 [AudioTap] CoreAudio CATap capture stopped", category: .performance)
     }
     
     var isCapturing: Bool {

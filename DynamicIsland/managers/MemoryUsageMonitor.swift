@@ -29,7 +29,8 @@ final class MemoryUsageMonitor {
 #else
     private let thresholdBytes: UInt64 = 1_024 * 1_024 * 1_024
 #endif
-    private let pollInterval: TimeInterval = 8 // Clamp within 5-10 seconds to limit battery impact
+    // 内存增长是慢变量，30 秒采样一次即可，减少空闲唤醒。
+    private let pollInterval: TimeInterval = 30
     private let restartCooldown: TimeInterval = 300
     private let logSampleInterval: TimeInterval = 300
     private var monitorTask: Task<Void, Never>?

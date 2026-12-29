@@ -86,7 +86,7 @@ class DynamicIslandViewCoordinator: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var hoverOpenSuppressedUntil: Date = .distantPast
     
-    private static let tabOrder: [NotchViews] = [.home, .llmUsage, .colorPicker]
+    private static let tabOrder: [NotchViews] = [.home]
     
     /// Direction of the most recent tab switch (true = forward/right, false = backward/left)
     @Published var tabSwitchForward: Bool = true
@@ -105,7 +105,6 @@ class DynamicIslandViewCoordinator: ObservableObject {
     }
     
     @AppStorage("firstLaunch") var firstLaunch: Bool = true
-    @AppStorage("showWhatsNew") var showWhatsNew: Bool = true
     @AppStorage("musicLiveActivityEnabled") var musicLiveActivityEnabled: Bool = true
     
     @AppStorage("alwaysShowTabs") var alwaysShowTabs: Bool = true {
@@ -142,8 +141,7 @@ class DynamicIslandViewCoordinator: ObservableObject {
 
     var availableStandardTabs: [NotchOpenDestination] {
         StandardNotchTabAvailability(
-            home: Defaults[.enableMinimalisticUI] || Defaults[.showStandardMediaControls] || Defaults[.showCalendar] || Defaults[.showMirror],
-            llmUsage: Defaults[.enableLLMUsageFeature]
+            home: Defaults[.enableMinimalisticUI] || Defaults[.showStandardMediaControls] || Defaults[.showCalendar] || Defaults[.showMirror]
         ).available
     }
 
@@ -157,7 +155,6 @@ class DynamicIslandViewCoordinator: ObservableObject {
         }
         switch tab {
         case .home: currentView = .home
-        case .llmUsage: currentView = .llmUsage
         case .automatic, .lastUsed: break
         }
     }

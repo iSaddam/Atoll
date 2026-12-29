@@ -180,6 +180,7 @@ struct ContentView: View {
     @State private var hoverClickMonitor: Any?
     @State private var hoverClickLocalMonitor: Any?
     @State private var hiddenEdgeHoverPollingTask: Task<Void, Never>?
+    @State private var hiddenEdgeHoverMonitor: Any?
     @State private var fullscreenPointerMonitor: Any?
     @State private var retainedHoverExitWatchdogTask: Task<Void, Never>?
     @State private var retainedHoverExitWatchdogGeneration: Int = 0
@@ -218,7 +219,7 @@ struct ContentView: View {
     private func logMusicControlEvent(_ message: String) {
 #if DEBUG
         let timestamp = Self.musicControlLogFormatter.string(from: Date())
-        print("[MusicControl] \(timestamp): \(message)")
+        Logger.log("[MusicControl] \(timestamp): \(message)", category: .debug)
 #endif
     }
 
@@ -912,10 +913,8 @@ struct ContentView: View {
                     enqueueMusicControlWindowSync(forceRefresh: true, delay: hovering ? 0.05 : 0.12)
                 }
             }
-            .onChange(of: shouldUseHiddenEdgeHoverPolling) { _, shouldPoll in
-                if shouldPoll {
-                    startHiddenEdgeHoverPolling()
-                }
+            .onChange(of: shouldUseHiddenEdgeHoverPolling) { _, _ in
+                startHiddenEdgeHoverPolling()
             }
             .onChange(of: recordingManager.isRecording) { _, isRecording in
                 if isRecording {
@@ -1272,10 +1271,6 @@ struct ContentView: View {
                               switch coordinator.currentView {
                                   case .home:
                                       NotchHomeView(albumArtNamespace: albumArtNamespace)
-                                  case .llmUsage:
-                                      NotchLLMUsageView()
-                                  case .colorPicker:
-                                      NotchColorPickerView()
                               }
                           }
                           .id(coordinator.currentView)
@@ -1774,16 +1769,45 @@ struct ContentView: View {
     }
 
     private func startHiddenEdgeHoverPolling() {
+        // 隐藏状态改由全局鼠标移动事件驱动，避免 20Hz 轮询持续唤醒；
+        // 悬停期间仍用轻量定时器兜底检测离开。
+        if shouldUseHiddenEdgeHoverPolling {
+            if hiddenEdgeHoverMonitor == nil {
+                hiddenEdgeHoverMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { _ in
+                    Task { @MainActor in
+                        guard self.shouldUseHiddenEdgeHoverPolling else { return }
+                        let hovering = self.hiddenHoverActivationContainsMouse()
+                        if hovering != self.isHovering {
+                            self.handleHover(hovering)
+                        }
+                    }
+                }
+                // 监听器启动时先补查一次，避免启动时鼠标已停在触发区却无移动事件。
+                Task { @MainActor in
+                    guard self.shouldUseHiddenEdgeHoverPolling else { return }
+                    let hovering = self.hiddenHoverActivationContainsMouse()
+                    if hovering != self.isHovering {
+                        self.handleHover(hovering)
+                    }
+                }
+            }
+        } else {
+            stopHiddenEdgeHoverMonitor()
+        }
+
+        guard isHovering && interactionsEnabled else { return }
         guard hiddenEdgeHoverPollingTask == nil else { return }
 
         hiddenEdgeHoverPollingTask = Task { @MainActor in
             while !Task.isCancelled {
+                guard self.isHovering && self.interactionsEnabled else { break }
+
                 if self.shouldUseHiddenEdgeHoverPolling {
                     let hovering = self.hiddenHoverActivationContainsMouse()
                     if hovering != self.isHovering {
                         self.handleHover(hovering)
                     }
-                } else if self.isHovering && self.interactionsEnabled {
+                } else {
                     let stillInside = self.vm.notchState == .open
                         ? self.isMouseOverOpenNotchHitArea()
                         : self.isMouseOverClosedNotchHitArea()
@@ -1791,15 +1815,11 @@ struct ContentView: View {
                         self.hoverTask?.cancel()
                         self.stopHoverClickMonitor()
                         self.finishHoverExit()
+                        break
                     }
-                } else {
-                    // Nothing to watch: stop instead of waking every second for
-                    // the life of the app. Hovering or hide-until-hover start
-                    // the poll again.
-                    break
                 }
 
-                try? await Task.sleep(for: .milliseconds(self.hiddenEdgeHoverPollingIntervalMs()))
+                try? await Task.sleep(for: .milliseconds(100))
             }
 
             // A cancelled poll was already cleared by `stopHiddenEdgeHoverPolling`,
@@ -1810,13 +1830,17 @@ struct ContentView: View {
         }
     }
 
-    private func hiddenEdgeHoverPollingIntervalMs() -> Int {
-        shouldUseHiddenEdgeHoverPolling ? 50 : 100
-    }
-
     private func stopHiddenEdgeHoverPolling() {
         hiddenEdgeHoverPollingTask?.cancel()
         hiddenEdgeHoverPollingTask = nil
+        stopHiddenEdgeHoverMonitor()
+    }
+
+    private func stopHiddenEdgeHoverMonitor() {
+        if let hiddenEdgeHoverMonitor {
+            NSEvent.removeMonitor(hiddenEdgeHoverMonitor)
+            self.hiddenEdgeHoverMonitor = nil
+        }
     }
 
     /// Whether hover over the closed notch has to be followed from the pointer
@@ -2143,7 +2167,6 @@ struct ContentView: View {
     // Helper function to check if any popovers are active
     private func hasAnyActivePopovers() -> Bool {
      return vm.isBatteryPopoverActive || 
-         vm.isColorPickerPopoverActive || 
          vm.isPerAppVolumePopoverActive ||
          vm.isCaffeinatePopoverActive ||
          vm.isMediaOutputPopoverActive ||

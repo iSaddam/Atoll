@@ -86,7 +86,8 @@ enum ChineseCalendarSupport {
 
     private static let dayCache: NSCache<NSString, DayInfoBox> = {
         let cache = NSCache<NSString, DayInfoBox>()
-        cache.countLimit = 2048
+        // 月视图只需前后若干月的数据，512 条足够，避免缓存无限膨胀。
+        cache.countLimit = 512
         return cache
     }()
 

@@ -33,7 +33,7 @@ private func cameraPropertyListener(
     let monitor = Unmanaged<CameraMonitor>.fromOpaque(context).takeUnretainedValue()
     
     DispatchQueue.main.async {
-        print("CameraMonitor: 📷 Camera property changed")
+        Logger.log("CameraMonitor: 📷 Camera property changed", category: .lifecycle)
         monitor.checkCameraStatus()
     }
     
@@ -91,11 +91,11 @@ class CameraMonitor: ObservableObject {
     /// Start monitoring camera usage
     func startMonitoring() {
         guard !isMonitoring else {
-            print("CameraMonitor: Already monitoring, skipping start")
+            Logger.log("CameraMonitor: Already monitoring, skipping start", category: .lifecycle)
             return
         }
         
-        print("CameraMonitor: 🟢 Starting camera monitoring...")
+        Logger.log("CameraMonitor: 🟢 Starting camera monitoring...", category: .lifecycle)
         
         isMonitoring = true
         
@@ -105,17 +105,17 @@ class CameraMonitor: ObservableObject {
         // Check initial state
         checkCameraStatus()
         
-        print("CameraMonitor: ✅ Started monitoring (event-driven CMIO + AVFoundation check)")
+        Logger.log("CameraMonitor: ✅ Started monitoring (event-driven CMIO + AVFoundation check)", category: .success)
     }
     
     /// Stop monitoring camera usage
     func stopMonitoring() {
         guard isMonitoring else {
-            print("CameraMonitor: Not monitoring, skipping stop")
+            Logger.log("CameraMonitor: Not monitoring, skipping stop", category: .lifecycle)
             return
         }
         
-        print("CameraMonitor: 🛑 Stopping monitoring...")
+        Logger.log("CameraMonitor: 🛑 Stopping monitoring...", category: .lifecycle)
         
         isMonitoring = false
         
@@ -135,7 +135,7 @@ class CameraMonitor: ObservableObject {
         }
         activeApp = nil
         
-        print("CameraMonitor: ✅ Stopped monitoring")
+        Logger.log("CameraMonitor: ✅ Stopped monitoring", category: .success)
     }
     
     /// Toggle monitoring state
@@ -161,9 +161,9 @@ class CameraMonitor: ObservableObject {
         }
         cameraDeviceIDs = enumerateCameraDevices()
         if cameraDeviceIDs.isEmpty {
-            print("CameraMonitor: ⚠️ No camera devices found")
+            Logger.log("CameraMonitor: ⚠️ No camera devices found", category: .warning)
         } else {
-            print("CameraMonitor: 📷 Found \(cameraDeviceIDs.count) camera device(s)")
+            Logger.log("CameraMonitor: 📷 Found \(cameraDeviceIDs.count) camera device(s)", category: .lifecycle)
         }
         setupPropertyListener()
         
@@ -273,7 +273,7 @@ class CameraMonitor: ObservableObject {
         )
         
         guard status == OSStatus(kCMIOHardwareNoError), dataSize > 0 else {
-            print("CameraMonitor: ⚠️ Failed to get devices data size (status: \(status))")
+            Logger.log("CameraMonitor: ⚠️ Failed to get devices data size (status: \(status))", category: .error)
             return []
         }
         
@@ -291,7 +291,7 @@ class CameraMonitor: ObservableObject {
         )
         
         guard status == OSStatus(kCMIOHardwareNoError) else {
-            print("CameraMonitor: ⚠️ Failed to get devices (status: \(status))")
+            Logger.log("CameraMonitor: ⚠️ Failed to get devices (status: \(status))", category: .error)
             return []
         }
         
@@ -347,10 +347,10 @@ class CameraMonitor: ObservableObject {
             )
             
             if status == OSStatus(kCMIOHardwareNoError) {
-                print("CameraMonitor: ✅ Property listener registered for device \(deviceID)")
+                Logger.log("CameraMonitor: ✅ Property listener registered for device \(deviceID)", category: .success)
                 isListenerRegistered = true
             } else {
-                print("CameraMonitor: ⚠️ Failed to register listener for device \(deviceID) (status: \(status))")
+                Logger.log("CameraMonitor: ⚠️ Failed to register listener for device \(deviceID) (status: \(status))", category: .error)
             }
         }
     }
@@ -376,9 +376,9 @@ class CameraMonitor: ObservableObject {
             )
             
             if status == OSStatus(kCMIOHardwareNoError) {
-                print("CameraMonitor: ✅ Property listener removed for device \(deviceID)")
+                Logger.log("CameraMonitor: ✅ Property listener removed for device \(deviceID)", category: .success)
             } else {
-                print("CameraMonitor: ⚠️ Failed to remove listener for device \(deviceID) (status: \(status))")
+                Logger.log("CameraMonitor: ⚠️ Failed to remove listener for device \(deviceID) (status: \(status))", category: .error)
             }
         }
         
@@ -455,7 +455,7 @@ class CameraMonitor: ObservableObject {
             deactivationTask?.cancel()
             deactivationTask = nil
             if !isCameraActive {
-                print("CameraMonitor: 📷 Camera became ACTIVE")
+                Logger.log("CameraMonitor: 📷 Camera became ACTIVE", category: .lifecycle)
                 withAnimation(.smooth) {
                     isCameraActive = true
                 }
@@ -469,7 +469,7 @@ class CameraMonitor: ObservableObject {
                 self.deactivationTask = nil
                 let stillActive = self.checkCameraStatusCMIO() || self.checkCameraStatusAVFoundation()
                 if !stillActive {
-                    print("CameraMonitor: ⚪ Camera INACTIVE (debounced)")
+                    Logger.log("CameraMonitor: ⚪ Camera INACTIVE (debounced)", category: .lifecycle)
                     withAnimation(.smooth) {
                         self.isCameraActive = false
                     }

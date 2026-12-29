@@ -44,7 +44,6 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
     /// swipe there switches tabs instead of skipping tracks (#794).
     @Published var isHoveringSwipeableTabBar: Bool = false
     @Published var isBatteryPopoverActive: Bool = false
-    @Published var isColorPickerPopoverActive: Bool = false
     @Published var isReminderPopoverActive: Bool = false
     /// Whether any output picker popover is open.
     ///

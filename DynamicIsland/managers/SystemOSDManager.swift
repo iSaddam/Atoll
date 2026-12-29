@@ -140,7 +140,7 @@ class SystemOSDManager {
             guard isCurrentTransition(generation, active: false) else { return }
             
             await MainActor.run {
-                print("✅ System HUD re-enabled")
+                Logger.log("✅ System HUD re-enabled", category: .success)
             }
         } catch {
             guard isCurrentTransition(generation, active: false) else { return }
@@ -162,7 +162,7 @@ class SystemOSDManager {
                 }
                 
                 await MainActor.run {
-                    print("✅ System HUD re-enabled via fallback method")
+                    Logger.log("✅ System HUD re-enabled via fallback method", category: .success)
                 }
             } catch {
                 await MainActor.run {
@@ -310,7 +310,7 @@ class SystemOSDManager {
                 let frozen = osduiHelperPID() ?? existing
                 suppressionState.withLock { $0.lastSuspendedPID = frozen }
                 await MainActor.run {
-                    print("✅ System HUD disabled (suspended running helper \(frozen))")
+                    Logger.log("✅ System HUD disabled (suspended running helper \(frozen))", category: .success)
                 }
                 return
             }
@@ -358,7 +358,7 @@ class SystemOSDManager {
 
             if isCurrentTransition(generation, active: true) {
                 await MainActor.run {
-                    print("✅ System HUD disabled")
+                    Logger.log("✅ System HUD disabled", category: .success)
                 }
             }
         } catch {
@@ -429,13 +429,13 @@ class SystemOSDManager {
                 stableChecks += 1
                 let intervalNs: UInt64
                 if currentPID == nil {
-                    intervalNs = 1_000_000_000 // 1s — helper not running
+                    intervalNs = 3_000_000_000 // 3s — helper not running
                 } else if stableChecks < 5 {
                     intervalNs = 150_000_000 // 150ms — confirm suspend stuck
-                } else if stableChecks < 20 {
-                    intervalNs = 500_000_000 // 500ms
+                } else if stableChecks < 8 {
+                    intervalNs = 1_000_000_000 // 1s — settle before steady state
                 } else {
-                    intervalNs = 1_000_000_000 // 1s — steady state
+                    intervalNs = 5_000_000_000 // 5s — steady state
                 }
                 try? await Task.sleep(nanoseconds: intervalNs)
             }

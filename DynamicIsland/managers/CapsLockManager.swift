@@ -50,7 +50,7 @@ class CapsLockManager: ObservableObject {
             }
         }
         
-        print("CapsLockManager: ✅ Initialized with Caps Lock \(isCapsLockActive ? "ON" : "OFF")")
+        Logger.log("CapsLockManager: ✅ Initialized with Caps Lock \(isCapsLockActive ? "ON" : "OFF")", category: .success)
     }
     
     deinit {
@@ -71,7 +71,7 @@ class CapsLockManager: ObservableObject {
             isCapsLockActive = newState
         }
         
-        print("CapsLockManager: Caps Lock \(newState ? "ACTIVATED" : "DEACTIVATED")")
+        Logger.log("CapsLockManager: Caps Lock \(newState ? "ACTIVATED" : "DEACTIVATED")", category: .lifecycle)
         
         // Only show/hide if feature is enabled
         guard Defaults[.enableCapsLockIndicator] else { return }

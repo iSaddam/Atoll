@@ -22,8 +22,10 @@
 
 import AppKit
 import Combine
+import CryptoKit
 import Defaults
 import Foundation
+import ImageIO
 import SwiftUI
 
 // swiftlint:disable file_length
@@ -702,9 +704,9 @@ class MusicManager: ObservableObject {
     /// control outright rather than show one that will never do anything.
     @Published private(set) var canFavoriteCurrentTrack: Bool = false
 
-    private static let tidalModeRefreshInterval: TimeInterval = 2
-    private var lastTidalModeRefresh = Date.distantPast
-    private var tidalModeTask: Task<Void, Never>?
+    private static let menuModeRefreshInterval: TimeInterval = 2
+    private var lastMenuModeRefresh = Date.distantPast
+    private var menuModeTask: Task<Void, Never>?
     /// Identifies the track a lookup belongs to, so a result arriving after the
     /// track changed is discarded.
     private var likedLookupTrackID: String?
@@ -732,7 +734,10 @@ class MusicManager: ObservableObject {
         }
     }
 
-    private(set) var artworkData: Data? = nil
+    /// 只保留封面数据摘要用于判断是否换图，避免原始大图与解码后的图片同时常驻内存。
+    private var artworkDigest: SHA256.Digest? = nil
+    /// 封面解码后的最长边上限：足够刘海、锁屏与全屏歌词页清晰显示，同时远小于原始专辑图。
+    private static let artworkMaxPixelDimension: CGFloat = 1280
     private var manualTrackArtworkHandoff = ManualTrackArtworkHandoff()
     private var artworkHandoffTask: Task<Void, Never>?
     private var pendingHandoffArtwork: NSImage?
@@ -803,9 +808,9 @@ class MusicManager: ObservableObject {
         Task { @MainActor in
             do {
                 self.isNowPlayingDeprecated = try await self.mediaChecker.checkDeprecationStatus()
-                print("Deprecation check completed: \(self.isNowPlayingDeprecated)")
+                Logger.log("Deprecation check completed: \(self.isNowPlayingDeprecated)", category: .lifecycle)
             } catch {
-                print("Failed to check deprecation status: \(error). Defaulting to false.")
+                Logger.log("Failed to check deprecation status: \(error). Defaulting to false.", category: .error)
                 self.isNowPlayingDeprecated = false
             }
             
@@ -815,7 +820,7 @@ class MusicManager: ObservableObject {
             }
             
             if pearDesktopRunning {
-                print("[MusicManager] Pear Desktop detected at startup, auto-switching to YouTubeMusicController")
+                Logger.log("[MusicManager] Pear Desktop detected at startup, auto-switching to YouTubeMusicController", category: .lifecycle)
                 self.isPearDesktopAutoSwitched = true
                 if let controller = self.createController(for: .youtubeMusic) {
                     self.setActiveController(controller)
@@ -835,7 +840,7 @@ class MusicManager: ObservableObject {
                       let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                       app.bundleIdentifier == Self.pearDesktopBundleID else { return }
 
-                print("[MusicManager] Pear Desktop launched, auto-switching to YouTubeMusicController")
+                Logger.log("[MusicManager] Pear Desktop launched, auto-switching to YouTubeMusicController", category: .lifecycle)
                 self.isPearDesktopAutoSwitched = true
                 if let controller = self.createController(for: .youtubeMusic) {
                     self.setActiveController(controller)
@@ -849,7 +854,7 @@ class MusicManager: ObservableObject {
                       let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                       app.bundleIdentifier == Self.pearDesktopBundleID else { return }
 
-                print("[MusicManager] Pear Desktop terminated, reverting to preferred controller")
+                Logger.log("[MusicManager] Pear Desktop terminated, reverting to preferred controller", category: .lifecycle)
                 if self.isPearDesktopAutoSwitched {
                     self.isPearDesktopAutoSwitched = false
                     self.setActiveControllerBasedOnPreference()
@@ -931,7 +936,7 @@ class MusicManager: ObservableObject {
 
     private func setActiveControllerBasedOnPreference() {
         let preferredType = Defaults[.mediaController]
-        print("Preferred Media Controller: \(preferredType)")
+        Logger.log("Preferred Media Controller: \(preferredType)", category: .lifecycle)
 
         // If NowPlaying is deprecated but that's the preference, use Apple Music instead
         let controllerType = (self.isNowPlayingDeprecated && preferredType == .nowPlaying)
@@ -1021,7 +1026,8 @@ class MusicManager: ObservableObject {
         let contentURLChanged = state.contentURL != self.lastArtworkContentURL
 
         // Check for artwork changes
-        let artworkChanged = state.artwork != nil && state.artwork != self.artworkData
+        let artworkDigest = state.artwork.map { SHA256.hash(data: $0) }
+        let artworkChanged = artworkDigest != nil && artworkDigest != self.artworkDigest
 
         let hasContentChange =
             titleChanged
@@ -1066,7 +1072,7 @@ class MusicManager: ObservableObject {
                 // 没有封面时使用内置占位图，避免把播放来源的应用图标当作封面展示。
                 self.updateAlbumArt(newAlbumArt: defaultImage)
             }
-            self.artworkData = state.artwork
+            self.artworkDigest = artworkDigest
 
             // Update last artwork change values
             self.lastArtworkTitle = state.title
@@ -1138,9 +1144,8 @@ class MusicManager: ObservableObject {
             self.playbackRate = state.playbackRate
         }
         
-        // TIDAL reports neither on the media stream, so what arrives here is
-        // the default rather than the truth. Its own menu is the authority.
-        let sourceOwnsPlaybackModes = state.bundleIdentifier == TidalAccessibility.bundleIdentifier
+        // TIDAL、QQ 音乐与网易云音乐的随机/循环由各自菜单提供，Media Remote 流里的值不可信。
+        let sourceOwnsPlaybackModes = MenuDrivenPlaybackModesReader.ownsPlaybackModes(state.bundleIdentifier)
 
         if shuffleChanged && !sourceOwnsPlaybackModes {
             self.isShuffled = state.isShuffled
@@ -1156,7 +1161,7 @@ class MusicManager: ObservableObject {
         
         updateLiveStreamState(with: state)
         self.refreshLikedFlag(for: state)
-        self.refreshTidalPlaybackModes(for: state)
+        self.refreshMenuDrivenPlaybackModes(bundleIdentifier: state.bundleIdentifier)
 
         // Guarded like every other assignment in this method, and for the same
         // reason. This is a published property that several views read, so an
@@ -1182,32 +1187,27 @@ class MusicManager: ObservableObject {
         }
     }
 
-    /// TIDAL is the one source whose shuffle and repeat never arrive on the
-    /// media stream -- it registers no command for either, so Media Remote has
-    /// nothing to report. The state has to be asked for instead, and asking
-    /// means reading TIDAL's menu, so it is paced rather than done on every
-    /// delivery.
+    /// TIDAL、QQ 音乐与网易云音乐的随机/循环要从它们自己的菜单读取，
+    /// 因此按固定间隔轮询，避免每次流更新都做跨进程 AX 查询。
     @MainActor
-    private func refreshTidalPlaybackModes(for state: PlaybackState) {
-        guard state.bundleIdentifier == TidalAccessibility.bundleIdentifier,
-              TidalAccessibility.isAvailable else { return }
+    private func refreshMenuDrivenPlaybackModes(bundleIdentifier: String, force: Bool = false) {
+        guard MenuDrivenPlaybackModesReader.ownsPlaybackModes(bundleIdentifier) else { return }
 
         let now = Date()
-        guard now.timeIntervalSince(lastTidalModeRefresh) >= Self.tidalModeRefreshInterval else {
+        guard force || now.timeIntervalSince(lastMenuModeRefresh) >= Self.menuModeRefreshInterval else {
             return
         }
-        lastTidalModeRefresh = now
+        lastMenuModeRefresh = now
 
-        tidalModeTask?.cancel()
-        tidalModeTask = Task { [weak self] in
-            let shuffled = await TidalAccessibility.isShuffled()
-            let mode = await TidalAccessibility.repeatMode()
+        menuModeTask?.cancel()
+        menuModeTask = Task { [weak self] in
+            guard let modes = await MenuDrivenPlaybackModesReader.read(for: bundleIdentifier) else { return }
             guard !Task.isCancelled else { return }
 
             await MainActor.run {
                 guard let self else { return }
-                if let shuffled, self.isShuffled != shuffled { self.isShuffled = shuffled }
-                if let mode, self.repeatMode != mode { self.repeatMode = mode }
+                if let shuffled = modes.isShuffled, self.isShuffled != shuffled { self.isShuffled = shuffled }
+                if let mode = modes.repeatMode, self.repeatMode != mode { self.repeatMode = mode }
             }
         }
     }
@@ -1496,11 +1496,32 @@ class MusicManager: ObservableObject {
         }
     }
 
+    /// 将原始封面数据直接解码到界面所需尺寸内，避免先解码整张大图再缩放。
+    private static func decodedArtwork(from data: Data) -> NSImage? {
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
+        let thumbnailOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: artworkMaxPixelDimension,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary) {
+            return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        }
+        // 少数格式无法生成缩略图时回退到 NSImage 解码，再压缩到同样上限。
+        guard let decoded = NSImage(data: data),
+              let cgImage = ArtworkImageEncoding.cgImage(from: decoded, maxPixelDimension: artworkMaxPixelDimension) else {
+            return nil
+        }
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+    }
+
     private func updateArtwork(_ artworkData: Data) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
-
-            if let artworkImage = NSImage(data: artworkData) {
+            autoreleasepool {
+                guard let artworkImage = Self.decodedArtwork(from: artworkData) else { return }
                 DispatchQueue.main.async { [weak self] in
                     self?.updateAlbumArt(newAlbumArt: artworkImage)
                 }
@@ -1683,14 +1704,20 @@ class MusicManager: ObservableObject {
     }
 
     func toggleShuffle() {
-        Task {
+        Task { @MainActor in
             await activeController?.toggleShuffle()
+            if let bundleIdentifier {
+                refreshMenuDrivenPlaybackModes(bundleIdentifier: bundleIdentifier, force: true)
+            }
         }
     }
 
     func toggleRepeat() {
-        Task {
+        Task { @MainActor in
             await activeController?.toggleRepeat()
+            if let bundleIdentifier {
+                refreshMenuDrivenPlaybackModes(bundleIdentifier: bundleIdentifier, force: true)
+            }
         }
     }
     
@@ -1852,7 +1879,7 @@ class MusicManager: ObservableObject {
 
     func openMusicApp() {
         guard let bundleID = bundleIdentifier else {
-            print("Error: appBundleIdentifier is nil")
+            Logger.log("Error: appBundleIdentifier is nil", category: .error)
             return
         }
 
@@ -1861,13 +1888,13 @@ class MusicManager: ObservableObject {
             let configuration = NSWorkspace.OpenConfiguration()
             workspace.openApplication(at: appURL, configuration: configuration) { (_, error) in
                 if let error = error {
-                    print("Failed to launch app with bundle ID: \(bundleID), error: \(error)")
+                    Logger.log("Failed to launch app with bundle ID: \(bundleID), error: \(error)", category: .error)
                 } else {
-                    print("Launched app with bundle ID: \(bundleID)")
+                    Logger.log("Launched app with bundle ID: \(bundleID)", category: .lifecycle)
                 }
             }
         } else {
-            print("Failed to find app with bundle ID: \(bundleID)")
+            Logger.log("Failed to find app with bundle ID: \(bundleID)", category: .error)
         }
     }
 

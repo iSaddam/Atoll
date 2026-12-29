@@ -21,9 +21,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Localization:** More of Atoll shows up in French: status and error messages, menu titles and several labels that were always in English now go through the string catalog, with French text for them and for strings added since #935. (#976)
 - **Calendar:** The date picker offers the week and the month; the 3-day view is gone. Chinese dates no longer carry the "日" suffix, and Sunday is shown as "天".
 - **Media:** While a track is playing, the player no longer shows the music app's logo, and falls back to the built-in artwork placeholder when a track has no artwork of its own.
+- **Media:** NetEase Cloud Music and QQ Music now support liking, shuffle and repeat from Atoll through their own menus (requires Accessibility permission); shuffle and repeat states are read back from those menus. QQ Music has no repeat-all mode, so its repeat control switches between off and single-track.
+- **Performance:** Closing Settings releases its view tree and recreates it on the next open, album artwork is decoded at display resolution and its blurred glow texture shares one Core Image context, and real-time waveform capture runs only during playback, stopping a few seconds after pause.
+- **Performance:** Hidden-edge hover detection now runs on pointer-move events instead of a 20 Hz poll. Lock-screen, OSD helper, Bluetooth and memory sampling loops wake less often, lock-screen timers tolerate coalescing, and the lunar calendar day cache is bounded to 512 entries.
+- **Performance:** Removed unused dependencies (Collections, MacroVisionKit, Pow, OpenMeteo), duplicated framework copies and unused bundled images; no longer ships the unused root string catalog.
+- **Settings:** The Settings window is split into one source file per tab under `DynamicIsland/components/Settings/`, replacing the 7,000-line `SettingsView.swift` with focused files.
+- **Diagnostics:** Ad-hoc `print` calls now go through the categorized `Logger`, so console output is grouped and filtered by category.
+- **Localization:** Removed about 980 unreferenced strings from `DynamicIsland/Localizable.xcstrings`, cutting the catalog by around 45%, and added Chinese and English text for the new media capability notes.
 
 ### Removed
 - **Modules:** The Timer, Notes, Clipboard, Screen Assistant, Terminal, Shelf, Stats, About and third-party extension modules have been removed, along with their settings panes, runtime services and leftover local data.
+- **Modules:** The Color Picker and LLM Usage modules have been removed, along with their settings panes, runtime services, tests, documentation and leftover data.
+- **Modules:** Removed the unreachable standalone lock-screen reminder widget and its stale settings, along with ~40 files of unreferenced legacy stats/sensor helpers and dead views left behind by earlier module removals.
 
 ### Fixed
 - **Lyrics:** Lyrics are found on NetEase Cloud Music again. Its search had started answering in an encrypted form, and searches that carried its cookie returned popular songs instead of the track, so every NetEase lookup came back empty. (#964)

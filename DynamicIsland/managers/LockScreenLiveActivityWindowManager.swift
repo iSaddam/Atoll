@@ -131,12 +131,12 @@ class LockScreenLiveActivityWindowManager {
 
     private func lockContext() -> (notchSize: CGSize, screen: NSScreen)? {
         guard let screen = LockScreenDisplayContextProvider.shared.contextSnapshot()?.screen ?? NSScreen.main else {
-            print("[\(timestamp())] LockScreenLiveActivityWindowManager: no main screen available")
+            Logger.log("[\(timestamp())] LockScreenLiveActivityWindowManager: no main screen available", category: .lifecycle)
             return nil
         }
 
         guard let viewModel else {
-            print("[\(timestamp())] LockScreenLiveActivityWindowManager: no view model configured")
+            Logger.log("[\(timestamp())] LockScreenLiveActivityWindowManager: no view model configured", category: .lifecycle)
             return nil
         }
 
@@ -192,7 +192,7 @@ class LockScreenLiveActivityWindowManager {
 
         currentNotchSize = context.notchSize
 
-        print("[\(timestamp())] LockScreenLiveActivityWindowManager: realigned window due to \(reason)")
+        Logger.log("[\(timestamp())] LockScreenLiveActivityWindowManager: realigned window due to \(reason)", category: .lifecycle)
     }
 
     private func present(notchSize: CGSize, on screen: NSScreen) {
@@ -262,7 +262,7 @@ class LockScreenLiveActivityWindowManager {
             }
         }
 
-        print("[\(timestamp())] LockScreenLiveActivityWindowManager: showing locked state")
+        Logger.log("[\(timestamp())] LockScreenLiveActivityWindowManager: showing locked state", category: .lifecycle)
     }
 
     func showUnlockAndScheduleHide() {
@@ -326,7 +326,7 @@ class LockScreenLiveActivityWindowManager {
         overlayModel.opacity = 0
         currentNotchSize = nil
 
-        print("[\(timestamp())] LockScreenLiveActivityWindowManager: HUD hidden")
+        Logger.log("[\(timestamp())] LockScreenLiveActivityWindowManager: HUD hidden", category: .lifecycle)
     }
 
     func configure(viewModel: DynamicIslandViewModel) {

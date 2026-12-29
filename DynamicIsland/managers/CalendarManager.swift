@@ -339,6 +339,8 @@ class CalendarManager: ObservableObject {
                 try? await Task.sleep(nanoseconds: 60 * 1_000_000_000)
                 if Task.isCancelled { break }
                 guard self.hasCalendarAccess else { continue }
+                // 锁屏事件只在锁屏期间需要；未锁屏时跳过，避免无意义的后台查询。
+                guard LockScreenManager.shared.isLocked else { continue }
                 await self.updateLockScreenEvents(force: false)
             }
         }

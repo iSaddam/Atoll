@@ -140,7 +140,7 @@ class PrivacyIndicatorManager: ObservableObject {
     
     // MARK: - Initialization
     private init() {
-        print("PrivacyIndicatorManager: 🚀 Initializing...")
+        Logger.log("PrivacyIndicatorManager: 🚀 Initializing...", category: .lifecycle)
         setupBindings()
     }
     
@@ -154,7 +154,7 @@ class PrivacyIndicatorManager: ObservableObject {
             .sink { [weak self] isActive in
                 guard let self = self else { return }
                 if self.cameraActive != isActive {
-                    print("PrivacyIndicatorManager: 📷 Camera state: \(isActive)")
+                    Logger.log("PrivacyIndicatorManager: 📷 Camera state: \(isActive)", category: .lifecycle)
                     withAnimation(.smooth) {
                         self.cameraActive = isActive
                     }
@@ -169,7 +169,7 @@ class PrivacyIndicatorManager: ObservableObject {
             .sink { [weak self] isActive in
                 guard let self = self else { return }
                 if self.microphoneActive != isActive {
-                    print("PrivacyIndicatorManager: 🎤 Microphone state: \(isActive)")
+                    Logger.log("PrivacyIndicatorManager: 🎤 Microphone state: \(isActive)", category: .lifecycle)
                     withAnimation(.smooth) {
                         self.microphoneActive = isActive
                     }
@@ -187,7 +187,7 @@ class PrivacyIndicatorManager: ObservableObject {
             .sink { [weak self] isRecording in
                 guard let self = self else { return }
                 if self.screenRecordingActive != isRecording {
-                    print("PrivacyIndicatorManager: 📹 Screen recording state: \(isRecording)")
+                    Logger.log("PrivacyIndicatorManager: 📹 Screen recording state: \(isRecording)", category: .lifecycle)
                     withAnimation(.smooth) {
                         self.screenRecordingActive = isRecording
                     }
@@ -215,8 +215,8 @@ class PrivacyIndicatorManager: ObservableObject {
 
     /// Log layout changes for debugging
     private func logLayoutChange() {
-        print("PrivacyIndicatorManager: 🔄 Layout changed to: \(indicatorLayout.description)")
-        print("PrivacyIndicatorManager: 📊 States - Camera: \(cameraActive), Mic: \(microphoneActive), Recording: \(screenRecordingActive)")
+        Logger.log("PrivacyIndicatorManager: 🔄 Layout changed to: \(indicatorLayout.description)", category: .lifecycle)
+        Logger.log("PrivacyIndicatorManager: 📊 States - Camera: \(cameraActive), Mic: \(microphoneActive), Recording: \(screenRecordingActive)", category: .lifecycle)
     }
     
     // MARK: - Public Methods
@@ -225,10 +225,10 @@ class PrivacyIndicatorManager: ObservableObject {
     ///
     /// Screen recording is already monitored by `ScreenRecordingManager`.
     func startMonitoring() {
-        print("PrivacyIndicatorManager: 🟢 Starting enabled monitors...")
+        Logger.log("PrivacyIndicatorManager: 🟢 Starting enabled monitors...", category: .lifecycle)
         monitoringRequested = true
         applyDetectionSettings()
-        print("PrivacyIndicatorManager: ✅ Enabled monitors started")
+        Logger.log("PrivacyIndicatorManager: ✅ Enabled monitors started", category: .success)
     }
 
     /// Bring each child monitor in line with its setting.
@@ -242,7 +242,7 @@ class PrivacyIndicatorManager: ObservableObject {
             if cameraMonitor.isMonitoringAvailable {
                 cameraMonitor.startMonitoring()
             } else {
-                print("PrivacyIndicatorManager: ⚠️ Camera monitoring not available")
+                Logger.log("PrivacyIndicatorManager: ⚠️ Camera monitoring not available", category: .warning)
             }
         } else {
             cameraMonitor.stopMonitoring()
@@ -252,7 +252,7 @@ class PrivacyIndicatorManager: ObservableObject {
             if microphoneMonitor.isMonitoringAvailable {
                 microphoneMonitor.startMonitoring()
             } else {
-                print("PrivacyIndicatorManager: ⚠️ Microphone monitoring not available")
+                Logger.log("PrivacyIndicatorManager: ⚠️ Microphone monitoring not available", category: .warning)
             }
         } else {
             microphoneMonitor.stopMonitoring()
@@ -263,7 +263,7 @@ class PrivacyIndicatorManager: ObservableObject {
     
     /// Stop monitoring all privacy indicators
     func stopMonitoring() {
-        print("PrivacyIndicatorManager: 🛑 Stopping all monitors...")
+        Logger.log("PrivacyIndicatorManager: 🛑 Stopping all monitors...", category: .lifecycle)
 
         monitoringRequested = false
         isMonitoring = false
@@ -271,7 +271,7 @@ class PrivacyIndicatorManager: ObservableObject {
         cameraMonitor.stopMonitoring()
         microphoneMonitor.stopMonitoring()
         
-        print("PrivacyIndicatorManager: ✅ All monitors stopped")
+        Logger.log("PrivacyIndicatorManager: ✅ All monitors stopped", category: .success)
     }
     
     /// Toggle monitoring state

@@ -65,14 +65,12 @@ enum MediaSourceCapabilities {
                          note: String(localized: "Follows whichever app is playing, so it can do whatever that app can."))
         case .netEaseCloudMusic:
             return .init(name: String(localized: "NetEase Cloud Music"),
-                         favoriting: .none, shuffle: .none, repeatMode: .none,
-                         note: String(localized: "Uses macOS Now Playing when the NetEase Cloud Music desktop app is the active media source.")
-                            + " " + String(localized: "Shuffle and repeat have not been verified with this app yet."))
+                         favoriting: .full, shuffle: .full, repeatMode: .full,
+                         note: String(localized: "Playback and metadata use macOS Now Playing. Like, shuffle and repeat drive the app's Controls menu through Accessibility (permission required); shuffle and repeat need a client version that shows their state there."))
         case .qqMusic:
             return .init(name: String(localized: "QQ Music"),
-                         favoriting: .none, shuffle: .none, repeatMode: .none,
-                         note: String(localized: "Uses macOS Now Playing when the QQ Music desktop app is the active media source.")
-                            + " " + String(localized: "Shuffle and repeat have not been verified with this app yet."))
+                         favoriting: .full, shuffle: .full, repeatMode: .full,
+                         note: String(localized: "Playback and metadata use macOS Now Playing. Like, shuffle and repeat drive the app's Playback Control menu through Accessibility (permission required). Repeat switches between off and single-track, since QQ Music has no repeat-all mode."))
         case .appleMusic:
             return .init(name: String(localized: "Apple Music"),
                          favoriting: .full, shuffle: .full, repeatMode: .full,
@@ -82,7 +80,7 @@ enum MediaSourceCapabilities {
                          favoriting: .full, shuffle: .full, repeatMode: .full,
                          note: String(localized: "Favouriting uses the Spotify account connected in settings; Spotify's own app offers no local way to do it."))
         case .youtubeMusic:
-            return .init(name: String(localized: "YouTube Music"),
+            return .init(name: String(localized: "Youtube Music"),
                          favoriting: .full, shuffle: .full, repeatMode: .full,
                          note: String(localized: "The th-ch desktop app's local API server, which Atoll is already authenticated with."))
         case .tidal:

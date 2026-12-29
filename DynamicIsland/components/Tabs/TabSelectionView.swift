@@ -40,7 +40,6 @@ struct TabModel: Identifiable {
 
 struct TabSelectionView: View {
     @ObservedObject var coordinator = DynamicIslandViewCoordinator.shared
-    @Default(.enableColorPickerFeature) var enableColorPickerFeature
     // Observed so the tab list refreshes when the Home tab's content toggles change.
     @Default(.showCalendar) private var showCalendar
     @Default(.showMirror) private var showMirror
@@ -82,11 +81,6 @@ struct TabSelectionView: View {
 
         if coordinator.availableStandardTabs.contains(.home) {
             tabsArray.append(TabModel(label: "Home", icon: "house.fill", view: .home))
-        }
-
-        // Usage tab only shown when LLM usage feature is enabled
-        if coordinator.availableStandardTabs.contains(.llmUsage) {
-            tabsArray.append(TabModel(label: "Usage", icon: "chart.bar.doc.horizontal", view: .llmUsage))
         }
         return tabsArray
     }

@@ -310,7 +310,7 @@ enum LyricsProviderFallback {
         do {
             primaryResult = try await primary()
         } catch {
-            print("Failed to fetch lyrics: \(error)")
+            Logger.log("Failed to fetch lyrics: \(error)", category: .error)
             primaryResult = LyricsResolution()
         }
         guard !Task.isCancelled else { return primaryResult }
@@ -329,7 +329,7 @@ enum LyricsProviderFallback {
             let secondary = try await fallback()
             if secondary.availability != .unavailable { return secondary }
         } catch {
-            print("Failed to fetch lyrics: \(error)")
+            Logger.log("Failed to fetch lyrics: \(error)", category: .error)
         }
         return primaryResult
     }

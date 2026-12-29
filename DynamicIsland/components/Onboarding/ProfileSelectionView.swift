@@ -36,14 +36,14 @@ struct ProfileSelectionView: View {
             id: "developer",
             name: String(localized: "Developer"),
             icon: "terminal.fill",
-            description: String(localized: "Code and debug with color picker."),
+            description: String(localized: "Code and debug with developer tools."),
             gradient: [Color.blue, Color.purple]
         ),
         UserProfile(
             id: "designer",
             name: String(localized: "Designer"),
             icon: "paintbrush.fill",
-            description: String(localized: "Create and design with color picker, mirror, and visual effects."),
+            description: String(localized: "Create and design with mirror and visual effects."),
             gradient: [Color.pink, Color.orange]
         ),
         UserProfile(
@@ -166,7 +166,6 @@ func applyProfileSettings(_ profiles: Set<String>) {
     // Developer Profile Settings
     let isDeveloper = profiles.contains("developer")
     if isDeveloper {
-        Defaults[.enableColorPickerFeature] = true
         Defaults[.showMirror] = false
         Defaults[.enableMinimalisticUI] = false
     }
@@ -174,7 +173,6 @@ func applyProfileSettings(_ profiles: Set<String>) {
     // Designer Profile Settings
     let isDesigner = profiles.contains("designer")
     if isDesigner {
-        Defaults[.enableColorPickerFeature] = true
         Defaults[.showMirror] = true
         Defaults[.lightingEffect] = true
         Defaults[.inlineHUD] = true
@@ -185,7 +183,6 @@ func applyProfileSettings(_ profiles: Set<String>) {
     let isLightUse = profiles.contains("lightuse")
     if isLightUse {
         Defaults[.enableMinimalisticUI] = true
-        Defaults[.enableColorPickerFeature] = false
         Defaults[.showMirror] = false
         Defaults[.inlineHUD] = true
         Defaults[.enableLyrics] = false
@@ -195,7 +192,6 @@ func applyProfileSettings(_ profiles: Set<String>) {
     let isStudent = profiles.contains("student")
     if isStudent {
         Defaults[.showCalendar] = true
-        Defaults[.enableColorPickerFeature] = false
         Defaults[.showMirror] = false
         Defaults[.enableMinimalisticUI] = false
     }
@@ -235,7 +231,7 @@ func applyProfileSettings(_ profiles: Set<String>) {
         Defaults[.lockScreenMusicLiquidGlassVariant] = .v11
     }
     
-    print("✅ Applied profile settings for: \(profiles.joined(separator: ", "))")
+    Logger.log("✅ Applied profile settings for: \(profiles.joined(separator: ", "))", category: .success)
 }
 
 /// Returns `true` when the main screen has a physical notch (safe area insets > 0).

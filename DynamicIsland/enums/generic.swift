@@ -72,8 +72,6 @@ public enum NotchState {
 
 public enum NotchViews {
     case home
-    case llmUsage
-    case colorPicker
 }
 
 enum SettingsEnum {

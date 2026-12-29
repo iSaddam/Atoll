@@ -116,21 +116,21 @@ final class SiriVisibilityMonitor: ObservableObject {
         switch effectiveMode {
         case .highPerformance:
             // 仅在锁屏待机时降低巡检频率，Siri 可见后仍保持原响应速度。
-            intervals = (idle: 0.5, active: 0.03) // ~33Hz active
+            intervals = (idle: 1.0, active: 0.03) // ~33Hz active
         case .balanced, .automatic:
             intervals = (idle: 1.0, active: 0.06) // ~16Hz active (Fluid motion)
         case .powerSaver:
             intervals = (idle: 4.0, active: 0.25) // 4Hz active, 0.25Hz idle
         }
         
-        print("⏱️ [SiriVisibilityMonitor] Mode: \(effectiveMode) (User Pref: \(mode)) -> Intervals: Idle \(intervals.idle)s, Active \(intervals.active)s")
+        Logger.log("⏱️ [SiriVisibilityMonitor] Mode: \(effectiveMode) (User Pref: \(mode)) -> Intervals: Idle \(intervals.idle)s, Active \(intervals.active)s", category: .lifecycle)
         return intervals
     }
     
     private func updateMonitoringState() {
         let shouldMonitor = isScreenLocked && isDisplayOn
         
-        print("🔌 [SiriVisibilityMonitor] State Update - Locked: \(isScreenLocked), Display: \(isDisplayOn), Plugged: \(isPluggedIn), LPM: \(isInLowPowerMode)")
+        Logger.log("🔌 [SiriVisibilityMonitor] State Update - Locked: \(isScreenLocked), Display: \(isDisplayOn), Plugged: \(isPluggedIn), LPM: \(isInLowPowerMode)", category: .lifecycle)
         
         if shouldMonitor {
             startMonitoring()

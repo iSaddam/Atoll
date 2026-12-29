@@ -30,6 +30,8 @@ import CoreGraphics
 import CoreImage.CIFilterBuiltins
 
 extension NSImage {
+    /// 复用一个共享的 CIContext：高斯模糊每次新建 CIContext 都会带来额外的 GPU 与内存开销。
+    private static let sharedBlurContext = CIContext(options: [.cacheIntermediates: false])
 
     /// A copy whose declared point size fits inside a `side`x`side` square, aspect preserved.
     ///
@@ -443,10 +445,17 @@ extension NSImage {
 
     /// Renders a fixed pre-blurred texture so the art glow is a plain scaled
     /// image during view transitions instead of a per-frame re-blur.
-    func preBlurred(radius: CGFloat) -> NSImage {
-        guard let cgImage = self.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    ///
+    /// 输出最长边限制在 `maxPixelDimension` 内：模糊底图会被放大铺底，
+    /// 不需要按原图分辨率保存位图；原始图更大时按缩小比例同步缩小模糊半径，保持观感一致。
+    func preBlurred(radius: CGFloat, maxPixelDimension: CGFloat = 512) -> NSImage {
+        let originalLongestSide = representations
+            .map { CGFloat(max($0.pixelsWide, $0.pixelsHigh)) }
+            .max() ?? max(size.width, size.height)
+        guard let cgImage = ArtworkImageEncoding.cgImage(from: self, maxPixelDimension: maxPixelDimension) else {
             return self
         }
+        let scale = min(1, maxPixelDimension / max(originalLongestSide, 1))
 
         let inputImage = CIImage(cgImage: cgImage)
         let filter = CIFilter.gaussianBlur()
@@ -455,15 +464,14 @@ extension NSImage {
         // the edges blend toward transparency instead so the halo has a soft
         // falloff and the view can fade it out radially.
         filter.inputImage = inputImage
-        filter.radius = Float(radius)
+        filter.radius = Float(radius * scale)
 
         guard let outputImage = filter.outputImage else {
             return self
         }
 
         let extent = inputImage.extent
-        let context = CIContext(options: nil)
-        guard let finalImage = context.createCGImage(outputImage, from: extent) else {
+        guard let finalImage = Self.sharedBlurContext.createCGImage(outputImage, from: extent) else {
             return self
         }
 

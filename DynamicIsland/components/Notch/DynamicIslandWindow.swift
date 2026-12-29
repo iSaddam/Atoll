@@ -86,7 +86,5 @@ func notchTabTakesKeyboardInput(_ view: NotchViews, arrowKeySeekEnabled: Bool) -
     switch view {
     case .home:
         return arrowKeySeekEnabled
-    case .llmUsage, .colorPicker:
-        return false
     }
 }

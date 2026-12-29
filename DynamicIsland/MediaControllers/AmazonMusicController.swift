@@ -219,7 +219,7 @@ class FilteredNowPlayingController: ObservableObject, MediaControllerProtocol {
                     .trimmingCharacters(in: .whitespacesAndNewlines),
                   !message.isEmpty
             else { return }
-            print("\(logName) [stderr]: \(message)")
+            Logger.log("\(logName) [stderr]: \(message)", category: .ui)
         }
 
         self.process = process
@@ -274,6 +274,10 @@ class FilteredNowPlayingController: ObservableObject, MediaControllerProtocol {
     func shouldPreservePlaybackState(whenCompetingWith source: String) -> Bool {
         false
     }
+
+    /// 由子类声明随机/循环是否来自应用自己的菜单（TIDAL、QQ 音乐、网易云音乐）。
+    /// 这些来源的 Media Remote 流不带可信的模式字段，保留当前值避免每次全量更新被重置。
+    var playbackModesAreMenuDriven: Bool { false }
 
     private func handleAdapterUpdate(_ update: NowPlayingUpdate) async {
         let payload = update.payload
@@ -332,19 +336,24 @@ class FilteredNowPlayingController: ObservableObject, MediaControllerProtocol {
             newPlaybackState.duration = payload.duration ?? (diff ? self.playbackState.duration : 0)
             newPlaybackState.currentTime = payload.elapsedTime ?? (diff ? self.playbackState.currentTime : 0)
 
-            if let shuffleMode = payload.shuffleMode {
-                newPlaybackState.isShuffled = shuffleMode != 1
-            } else if !diff {
-                newPlaybackState.isShuffled = false
-            } else {
+            if playbackModesAreMenuDriven {
                 newPlaybackState.isShuffled = self.playbackState.isShuffled
-            }
-            if let repeatModeValue = payload.repeatMode {
-                newPlaybackState.repeatMode = RepeatMode(rawValue: repeatModeValue) ?? .off
-            } else if !diff {
-                newPlaybackState.repeatMode = .off
-            } else {
                 newPlaybackState.repeatMode = self.playbackState.repeatMode
+            } else {
+                if let shuffleMode = payload.shuffleMode {
+                    newPlaybackState.isShuffled = shuffleMode != 1
+                } else if !diff {
+                    newPlaybackState.isShuffled = false
+                } else {
+                    newPlaybackState.isShuffled = self.playbackState.isShuffled
+                }
+                if let repeatModeValue = payload.repeatMode {
+                    newPlaybackState.repeatMode = RepeatMode(rawValue: repeatModeValue) ?? .off
+                } else if !diff {
+                    newPlaybackState.repeatMode = .off
+                } else {
+                    newPlaybackState.repeatMode = self.playbackState.repeatMode
+                }
             }
 
             if let artworkDataString = payload.artworkData {
@@ -393,6 +402,55 @@ final class NetEaseCloudMusicController: FilteredNowPlayingController {
             controllerName: "NetEaseCloudMusicController"
         )
     }
+
+    /// 辅助功能未授权时菜单不可读，继续采用 Media Remote 流里的模式值。
+    override var playbackModesAreMenuDriven: Bool { NetEaseMenuControl.isAvailable }
+
+    @MainActor
+    override var canEverFavorite: Bool { true }
+
+    @MainActor
+    override var supportsFavoriting: Bool { NetEaseMenuControl.isAvailable }
+
+    override func isCurrentTrackFavorited() async -> Bool? {
+        await NetEaseMenuControl.readFavorited()
+    }
+
+    @discardableResult
+    override func setCurrentTrackFavorited(_ favorited: Bool) async -> Bool {
+        await NetEaseMenuControl.setFavorited(favorited)
+    }
+
+    override func toggleShuffle() async {
+        guard let current = await NetEaseMenuControl.readModes() else {
+            await super.toggleShuffle()
+            return
+        }
+        let target = !current.isShuffled
+        guard await NetEaseMenuControl.setShuffled(target) else { return }
+        await MainActor.run {
+            applyShuffleState(target)
+            if target { applyRepeatMode(.off) }
+        }
+    }
+
+    override func toggleRepeat() async {
+        guard let current = await NetEaseMenuControl.readModes() else {
+            await super.toggleRepeat()
+            return
+        }
+        let next: RepeatMode
+        switch current.repeatMode {
+        case .off: next = .all
+        case .all: next = .one
+        case .one: next = .off
+        }
+        guard await NetEaseMenuControl.setRepeatMode(next) else { return }
+        await MainActor.run {
+            applyShuffleState(false)
+            applyRepeatMode(next)
+        }
+    }
 }
 
 final class QQMusicController: FilteredNowPlayingController {
@@ -403,6 +461,53 @@ final class QQMusicController: FilteredNowPlayingController {
             bundleIdentifier: Self.bundleIdentifier,
             controllerName: "QQMusicController"
         )
+    }
+
+    /// 辅助功能未授权时菜单不可读，继续采用 Media Remote 流里的模式值。
+    override var playbackModesAreMenuDriven: Bool { QQMusicMenuControl.isAvailable }
+
+    @MainActor
+    override var canEverFavorite: Bool { true }
+
+    @MainActor
+    override var supportsFavoriting: Bool { QQMusicMenuControl.isAvailable }
+
+    override func isCurrentTrackFavorited() async -> Bool? {
+        await QQMusicMenuControl.readFavorited()
+    }
+
+    @discardableResult
+    override func setCurrentTrackFavorited(_ favorited: Bool) async -> Bool {
+        await QQMusicMenuControl.setFavorited(favorited)
+    }
+
+    override func toggleShuffle() async {
+        guard let current = await QQMusicMenuControl.readModes() else {
+            await super.toggleShuffle()
+            return
+        }
+        let target = !current.isShuffled
+        guard await QQMusicMenuControl.setShuffled(target) else { return }
+        await MainActor.run {
+            applyShuffleState(target)
+            // QQ 的随机与单曲循环互斥，进入随机后循环状态归零。
+            if target { applyRepeatMode(.off) }
+        }
+    }
+
+    override func toggleRepeat() async {
+        guard let current = await QQMusicMenuControl.readModes() else {
+            await super.toggleRepeat()
+            return
+        }
+        // QQ 只有顺序播放 / 随机播放 / 单曲循环，没有列表循环：
+        // 循环键在关闭（顺序播放）与单曲循环之间切换。
+        let next: RepeatMode = current.repeatMode == .off ? .one : .off
+        guard await QQMusicMenuControl.setRepeatMode(next) else { return }
+        await MainActor.run {
+            applyShuffleState(false)
+            applyRepeatMode(next)
+        }
     }
 }
 

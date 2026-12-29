@@ -46,10 +46,10 @@ enum SettingsPorter {
 
     /// Exact keys that hold user data, device-specific identifiers, permission grants or app state.
     private static let deniedKeys: Set<String> = [
-        "ColorPickerHistory", "customAppIcons", "selectedAppIconID",
+        "customAppIcons", "selectedAppIconID",
         "calendarSelectionState", "selectedCameraID",
         "extensionAuthorizationEntries", "extensionRateLimitRecords",
-        "newAPIAccounts", "firstLaunch", "LastVersionRun", "releaseName",
+        "firstLaunch", "LastVersionRun", "releaseName",
     ]
 
     /// System/framework state (window frames, panels, Sparkle), migration flags and caches.

@@ -97,13 +97,11 @@ extension AppDelegate {
 }
 
 class AppDelegate: NSObject, NSApplicationDelegate {
-    var statusItem: NSStatusItem?
     var windows: [NSScreen: NSWindow] = [:]
     var viewModels: [NSScreen: DynamicIslandViewModel] = [:]
     var window: NSWindow?
     let vm: DynamicIslandViewModel = .init()
     @ObservedObject var coordinator = DynamicIslandViewCoordinator.shared
-    var whatsNewWindow: NSWindow?
     let calendarManager = CalendarManager.shared
     let webcamManager = WebcamManager.shared
     let dndManager = DoNotDisturbManager.shared  // NEW: DND detection
@@ -128,16 +126,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     // Block-based AudioTap observers, kept with their center so they can be removed by token
     private var audioTapObserverTokens: [(center: NotificationCenter, token: NSObjectProtocol)] = []
-//    let calendarManager = CalendarManager.shared
-//    let webcamManager = WebcamManager.shared
-//    var closeNotchWorkItem: DispatchWorkItem?
-//    private var previousScreens: [NSScreen]?
-//    private var onboardingWindowController: NSWindowController?
-//    private var cancellables = Set<AnyCancellable>()
-//    
-//    // Debouncing mechanism for window size updates
-//    private var windowSizeUpdateWorkItem: DispatchWorkItem?
-    
+    // 实时波形仅在播放时捕获：暂停后延迟停止的定时任务与播放状态订阅
+    private var audioTapPlaybackCancellable: AnyCancellable?
+    private var audioTapStopWorkItem: DispatchWorkItem?
+
     private func debouncedUpdateWindowSize() {
         // Cancel any existing work item
         windowSizeUpdateWorkItem?.cancel()
@@ -168,23 +160,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // why they are retained in `audioTapObserverTokens`.
         tearDownAudioTapMusicObservers()
 
+        // 仅在播放期间启动实时波形捕获，暂停后延迟停止，避免空闲时保留 CoreAudio tap 与 30Hz 定时器。
+        audioTapPlaybackCancellable = MusicManager.shared.$isPlaying
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] isPlaying in
+                self?.handlePlaybackStateChange(isPlaying)
+            }
+
         // Listen for app launches to restart capture when music apps are opened
-        let targetBundleIDs = [
-            "com.apple.Music",
-            "com.spotify.client",
-            "com.amazon.music",
-            "com.netease.163music",
-            "com.tencent.QQMusicMac",
-            "sh.cider.genten.mac",
-            "com.apple.Safari",
-            "com.tidal.desktop",
-            "tv.plex.plexamp",
-            "com.roon.Roon",
-            "com.audirvana.Audirvana-Studio",
-            "com.vox.vox",
-            "com.coppertino.Vox",
-        ]
-        
         let launchToken = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didLaunchApplicationNotification,
             object: nil,
@@ -192,13 +176,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ) { notification in
             guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   let bundleID = app.bundleIdentifier,
-                  targetBundleIDs.contains(bundleID) else { return }
+                  audioTapTargetBundleIDs.contains(bundleID) else { return }
             
             // A target music app was launched, restart capture to include it
-            if Defaults[.enableRealTimeWaveform] {
-                print("🎵 [AudioTap] Music app launched: \(bundleID), restarting capture...")
+            if Defaults[.enableRealTimeWaveform], MusicManager.shared.isPlaying {
+                Logger.log("🎵 [AudioTap] Music app launched: \(bundleID), restarting capture...", category: .lifecycle)
                 // Give the app a moment to fully launch
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                    // 延迟期间可能已暂停，重新确认后再重启
+                    guard Defaults[.enableRealTimeWaveform], MusicManager.shared.isPlaying else { return }
                     AudioTap.shared.restartCapture()
                 }
             }
@@ -212,11 +198,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ) { notification in
             guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   let bundleID = app.bundleIdentifier,
-                  targetBundleIDs.contains(bundleID) else { return }
+                  audioTapTargetBundleIDs.contains(bundleID) else { return }
             
             // A target music app was terminated, restart capture to update the list
-            if Defaults[.enableRealTimeWaveform] {
-                print("🎵 [AudioTap] Music app terminated: \(bundleID), restarting capture...")
+            if Defaults[.enableRealTimeWaveform], MusicManager.shared.isPlaying {
+                Logger.log("🎵 [AudioTap] Music app terminated: \(bundleID), restarting capture...", category: .lifecycle)
                 AudioTap.shared.restartCapture()
             }
         }
@@ -230,8 +216,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { _ in
-            if Defaults[.enableRealTimeWaveform] {
-                print("🔀 [AudioTap] Audio route changed, restarting capture...")
+            if Defaults[.enableRealTimeWaveform], MusicManager.shared.isPlaying {
+                Logger.log("🔀 [AudioTap] Audio route changed, restarting capture...", category: .lifecycle)
                 AudioTap.shared.restartCapture()
             }
         }
@@ -245,10 +231,38 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Removes the AudioTap observers registered by `setupAudioTapMusicObservers()`.
     private func tearDownAudioTapMusicObservers() {
+        audioTapPlaybackCancellable?.cancel()
+        audioTapPlaybackCancellable = nil
+        audioTapStopWorkItem?.cancel()
+        audioTapStopWorkItem = nil
         for (center, token) in audioTapObserverTokens {
             center.removeObserver(token)
         }
         audioTapObserverTokens.removeAll()
+    }
+
+    /// 根据播放状态启动或延迟停止 AudioTap 捕获。
+    private func handlePlaybackStateChange(_ isPlaying: Bool) {
+        audioTapStopWorkItem?.cancel()
+        audioTapStopWorkItem = nil
+        guard Defaults[.enableRealTimeWaveform] else {
+            AudioTap.shared.stopCapture()
+            return
+        }
+        if isPlaying {
+            AudioTap.shared.startCapture()
+            return
+        }
+        guard AudioTap.shared.isCapturing else { return }
+        // 暂停/切歌后延迟 5 秒停止，避免短暂停顿反复重建 CoreAudio tap 与 30Hz 定时器。
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.audioTapStopWorkItem = nil
+            guard Defaults[.enableRealTimeWaveform], !MusicManager.shared.isPlaying else { return }
+            AudioTap.shared.stopCapture()
+        }
+        audioTapStopWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0, execute: workItem)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -300,12 +314,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     @objc func onScreenLocked(_: Notification) {
-        print("Screen locked")
+        Logger.log("Screen locked", category: .lifecycle)
         hideWindowsForLock()
     }
 
     @objc func onScreenUnlocked(_: Notification) {
-        print("Screen unlocked")
+        Logger.log("Screen unlocked", category: .lifecycle)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             guard let self = self else { return }
             self.restoreWindowsAfterLock()
@@ -762,7 +776,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         // Setup Real-time Audio Waveform capture if enabled
         if Defaults[.enableRealTimeWaveform] {
-            AudioTap.shared.startCapture()
             setupAudioTapMusicObservers()
         }
         
@@ -771,11 +784,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] change in
                 if change.newValue {
-                    AudioTap.shared.startCapture()
                     self?.setupAudioTapMusicObservers()
                 } else {
-                    AudioTap.shared.stopCapture()
                     self?.tearDownAudioTapMusicObservers()
+                    AudioTap.shared.stopCapture()
                 }
             }
             .store(in: &cancellables)
@@ -846,12 +858,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 KeyboardShortcuts.isEnabled = change.newValue
                 self.updateFeatureShortcutAvailability()
-            }
-        }.store(in: &cancellables)
-
-        Defaults.publisher(.enableColorPickerFeature, options: []).sink { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.updateFeatureShortcutAvailability()
             }
         }.store(in: &cancellables)
 
@@ -1321,11 +1327,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard !optionalShortcutHandlersRegistered else { return }
         optionalShortcutHandlersRegistered = true
 
-        KeyboardShortcuts.onKeyDown(for: .colorPickerPanel) {
-            guard Defaults[.enableShortcuts], Defaults[.enableColorPickerFeature] else { return }
-            ColorPickerPanelManager.shared.toggleColorPickerPanel()
-        }
-
         KeyboardShortcuts.onKeyDown(for: .toggleCaffeinate) {
             guard Defaults[.enableShortcuts], Defaults[.enableCaffeinate] else { return }
             CaffeinateManager.shared.toggle()
@@ -1335,7 +1336,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     private func updateFeatureShortcutAvailability() {
-        updateShortcut(.colorPickerPanel, isEnabled: Defaults[.enableShortcuts] && Defaults[.enableColorPickerFeature])
         updateShortcut(.toggleCaffeinate, isEnabled: Defaults[.enableShortcuts] && Defaults[.enableCaffeinate])
     }
 
@@ -1452,24 +1452,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         syncNotchSpaceMembership()
     }
-    
-    @objc func togglePopover(_ sender: Any?) {
-        if window?.isVisible == true {
-            window?.orderOut(nil)
-        } else {
-            window?.orderFrontRegardless()
-        }
-    }
-    
-    @objc func showMenu() {
-        statusItem?.menu?.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-    }
-    
-    @objc func quitAction() {
-        NSApplication.shared.terminate(nil)
-    }
-
-    
     
     private func showOnboardingWindow() {
         if onboardingWindowController == nil {

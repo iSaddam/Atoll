@@ -128,7 +128,7 @@ class BluetoothAudioManager: ObservableObject {
     
     // MARK: - Initialization
     private init() {
-        print("🎧 [BluetoothAudioManager] Initializing...")
+        Logger.log("🎧 [BluetoothAudioManager] Initializing...", category: .lifecycle)
         setupBluetoothObservers()
         setupAirPodsListeningModeObservers()
         setupAirPodsListeningModeLogObserver()
@@ -163,7 +163,7 @@ class BluetoothAudioManager: ObservableObject {
     
     /// Sets up observers for Bluetooth device connection/disconnection events
     private func setupBluetoothObservers() {
-        print("🎧 [BluetoothAudioManager] Setting up Bluetooth observers...")
+        Logger.log("🎧 [BluetoothAudioManager] Setting up Bluetooth observers...", category: .lifecycle)
         
         // Use DistributedNotificationCenter for IOBluetooth notifications
         let dnc = DistributedNotificationCenter.default()
@@ -184,7 +184,7 @@ class BluetoothAudioManager: ObservableObject {
             object: nil
         )
         
-        print("🎧 [BluetoothAudioManager] ✅ Observers registered with DistributedNotificationCenter")
+        Logger.log("🎧 [BluetoothAudioManager] ✅ Observers registered with DistributedNotificationCenter", category: .success)
     }
 
     /// Watches private Bluetooth/Control Center notifications that Apple posts
@@ -297,14 +297,14 @@ class BluetoothAudioManager: ObservableObject {
 
     /// Starts polling for device connection changes (fallback mechanism)
     private func startPollingForChanges() {
-        print("🎧 [BluetoothAudioManager] Starting polling timer (10s interval)...")
+        Logger.log("🎧 [BluetoothAudioManager] Starting polling timer (30s interval)...", category: .lifecycle)
         
         // 分布式通知是主触发源，兜底轮询只需低频补漏以降低空闲 CPU 唤醒。
-        let timer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
             self?.checkForDeviceChanges()
         }
         // Let the system coalesce this with other wake-ups.
-        timer.tolerance = 3.0
+        timer.tolerance = 5.0
         pollingTimer = timer
     }
     
@@ -318,7 +318,7 @@ class BluetoothAudioManager: ObservableObject {
         guard IOBluetoothHostController.default()?.powerState == kBluetoothHCIPowerStateON else {
             // Bluetooth is off - clear connected devices if any
             if !connectedDevices.isEmpty {
-                print("🎧 [BluetoothAudioManager] ⚠️ Bluetooth powered off - clearing connected devices")
+                Logger.log("🎧 [BluetoothAudioManager] ⚠️ Bluetooth powered off - clearing connected devices", category: .warning)
                 connectedDevices.removeAll()
                 isBluetoothAudioConnected = false
             }
@@ -340,30 +340,30 @@ class BluetoothAudioManager: ObservableObject {
         // Check for new connections
         let newAddresses = currentlyConnectedAddresses.subtracting(previousAddresses)
         if !newAddresses.isEmpty {
-            print("🎧 [BluetoothAudioManager] 🔍 Polling detected new connection(s)")
+            Logger.log("🎧 [BluetoothAudioManager] 🔍 Polling detected new connection(s)", category: .lifecycle)
             checkForNewlyConnectedDevices()
         }
         
         // Check for disconnections
         let removedAddresses = previousAddresses.subtracting(currentlyConnectedAddresses)
         if !removedAddresses.isEmpty {
-            print("🎧 [BluetoothAudioManager] 🔍 Polling detected disconnection(s)")
+            Logger.log("🎧 [BluetoothAudioManager] 🔍 Polling detected disconnection(s)", category: .lifecycle)
             updateConnectedDevices()
         }
     }
     
     /// Checks for already connected Bluetooth audio devices on init
     private func checkInitialDevices() {
-        print("🎧 [BluetoothAudioManager] Checking for initially connected devices...")
+        Logger.log("🎧 [BluetoothAudioManager] Checking for initially connected devices...", category: .lifecycle)
         
         // Check if Bluetooth is powered on
         guard IOBluetoothHostController.default()?.powerState == kBluetoothHCIPowerStateON else {
-            print("🎧 [BluetoothAudioManager] ⚠️ Bluetooth is powered off - skipping initial check")
+            Logger.log("🎧 [BluetoothAudioManager] ⚠️ Bluetooth is powered off - skipping initial check", category: .warning)
             return
         }
         
         guard let pairedDevices = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else {
-            print("🎧 [BluetoothAudioManager] No paired devices found")
+            Logger.log("🎧 [BluetoothAudioManager] No paired devices found", category: .lifecycle)
             return
         }
         
@@ -371,7 +371,7 @@ class BluetoothAudioManager: ObservableObject {
             device.isConnected() && isAudioDevice(device)
         }
         
-        print("🎧 [BluetoothAudioManager] Found \(connectedAudioDevices.count) connected audio devices")
+        Logger.log("🎧 [BluetoothAudioManager] Found \(connectedAudioDevices.count) connected audio devices", category: .lifecycle)
         
         connectedDevices = connectedAudioDevices.compactMap { device in
             createBluetoothAudioDevice(from: device)
@@ -384,7 +384,7 @@ class BluetoothAudioManager: ObservableObject {
 
         if let lastDevice = connectedDevices.last {
             lastConnectedDevice = lastDevice
-            print("🎧 [BluetoothAudioManager] ✅ Bluetooth audio connected: \(lastDevice.name)")
+            Logger.log("🎧 [BluetoothAudioManager] ✅ Bluetooth audio connected: \(lastDevice.name)", category: .success)
         }
     }
     
@@ -392,7 +392,7 @@ class BluetoothAudioManager: ObservableObject {
     
     /// Handles Bluetooth device connection notification from DistributedNotificationCenter
     @objc private func handleDeviceConnectedNotification(_ notification: Notification) {
-        print("🎧 [BluetoothAudioManager] 📡 Device connection notification received")
+        Logger.log("🎧 [BluetoothAudioManager] 📡 Device connection notification received", category: .lifecycle)
 
         // The cached `system_profiler` reading describes the world as it was
         // before this device arrived, and the very next thing that happens is
@@ -404,7 +404,7 @@ class BluetoothAudioManager: ObservableObject {
     
     /// Handles Bluetooth device disconnection notification from DistributedNotificationCenter
     @objc private func handleDeviceDisconnectedNotification(_ notification: Notification) {
-        print("🎧 [BluetoothAudioManager] 📡 Device disconnection notification received")
+        Logger.log("🎧 [BluetoothAudioManager] 📡 Device disconnection notification received", category: .lifecycle)
 
         invalidateProfilerSnapshot()
         // Re-check all devices to update connection state
@@ -455,7 +455,7 @@ class BluetoothAudioManager: ObservableObject {
     private func checkForNewlyConnectedDevices() {
         // Check if Bluetooth is powered on
         guard IOBluetoothHostController.default()?.powerState == kBluetoothHCIPowerStateON else {
-            print("🎧 [BluetoothAudioManager] ⚠️ Bluetooth is powered off - skipping device check")
+            Logger.log("🎧 [BluetoothAudioManager] ⚠️ Bluetooth is powered off - skipping device check", category: .warning)
             return
         }
         
@@ -473,7 +473,7 @@ class BluetoothAudioManager: ObservableObject {
             
             // Check if this device wasn't in our list before
             if !connectedDevices.contains(where: { $0.address == address }) {
-                print("🎧 [BluetoothAudioManager] 🎉 New audio device connected: \(device.name ?? "Unknown")")
+                Logger.log("🎧 [BluetoothAudioManager] 🎉 New audio device connected: \(device.name ?? "Unknown")", category: .lifecycle)
                 
                 guard let audioDevice = createBluetoothAudioDevice(from: device) else {
                     continue
@@ -515,7 +515,7 @@ class BluetoothAudioManager: ObservableObject {
         }
         
         if !removedDevices.isEmpty {
-            print("🎧 [BluetoothAudioManager] 👋 Audio device(s) disconnected")
+            Logger.log("🎧 [BluetoothAudioManager] 👋 Audio device(s) disconnected", category: .lifecycle)
             removedDevices.forEach { cancelHUDBatteryWait(for: $0) }
         }
         
@@ -527,17 +527,17 @@ class BluetoothAudioManager: ObservableObject {
     /// Handles Bluetooth device connection event (legacy - kept for compatibility)
     private func handleDeviceConnected(_ notification: Notification) {
         guard let device = notification.object as? IOBluetoothDevice else {
-            print("🎧 [BluetoothAudioManager] ⚠️ Could not extract device from notification")
+            Logger.log("🎧 [BluetoothAudioManager] ⚠️ Could not extract device from notification", category: .error)
             return
         }
         
         // Only handle audio devices
         guard isAudioDevice(device) else {
-            print("🎧 [BluetoothAudioManager] Device is not an audio device, ignoring")
+            Logger.log("🎧 [BluetoothAudioManager] Device is not an audio device, ignoring", category: .lifecycle)
             return
         }
         
-        print("🎧 [BluetoothAudioManager] 🎉 Audio device connected: \(device.name ?? "Unknown")")
+        Logger.log("🎧 [BluetoothAudioManager] 🎉 Audio device connected: \(device.name ?? "Unknown")", category: .lifecycle)
         
         guard let audioDevice = createBluetoothAudioDevice(from: device) else {
             return
@@ -566,7 +566,7 @@ class BluetoothAudioManager: ObservableObject {
             return
         }
         
-        print("🎧 [BluetoothAudioManager] 👋 Audio device disconnected: \(device.name ?? "Unknown")")
+        Logger.log("🎧 [BluetoothAudioManager] 👋 Audio device disconnected: \(device.name ?? "Unknown")", category: .lifecycle)
         
         // Remove from connected devices
         let address = device.addressString ?? "Unknown"
@@ -967,7 +967,7 @@ class BluetoothAudioManager: ObservableObject {
         }
 
         isPmsetRefreshInFlight = true
-        print("🎧 [BluetoothAudioManager] 🔄 Triggering pmset fallback (\(reason))")
+        Logger.log("🎧 [BluetoothAudioManager] 🔄 Triggering pmset fallback (\(reason))", category: .lifecycle)
         pmsetFetchQueue.async { [weak self] in
             guard let self else { return }
             let entries = self.collectPmsetAccessoryBatteryEntries()
@@ -1202,7 +1202,7 @@ class BluetoothAudioManager: ObservableObject {
 
         if logNewEntries {
             for entry in newlyFilled {
-                print("🎧 [BluetoothAudioManager] ℹ️ pmset reported \(entry.level)% for \(entry.displayName)")
+                Logger.log("🎧 [BluetoothAudioManager] ℹ️ pmset reported \(entry.level)% for \(entry.displayName)", category: .lifecycle)
             }
         }
 
@@ -1855,7 +1855,7 @@ class BluetoothAudioManager: ObservableObject {
         let displayName = trimmedName.isEmpty ? "unknown device" : trimmedName
         let isUnknownAddress = trimmedAddress.caseInsensitiveCompare("unknown") == .orderedSame
         let displayAddress = (trimmedAddress.isEmpty || isUnknownAddress) ? "N/A" : trimmedAddress
-        print("🎧 [BluetoothAudioManager] ⚠️ Battery percentage unavailable for \(displayName) (\(displayAddress))")
+        Logger.log("🎧 [BluetoothAudioManager] ⚠️ Battery percentage unavailable for \(displayName) (\(displayAddress))", category: .warning)
     }
 
     private func clearMissingBatteryInfo(forName name: String, address: String) {
@@ -1980,7 +1980,7 @@ class BluetoothAudioManager: ObservableObject {
     private func presentDeviceConnectedHUD(device: BluetoothAudioDevice, batteryLevel: Int?) {
         guard Defaults[.showBluetoothDeviceConnections] else { return }
 
-        print("🎧 [BluetoothAudioManager] 📱 Showing device connected HUD")
+        Logger.log("🎧 [BluetoothAudioManager] 📱 Showing device connected HUD", category: .lifecycle)
 
         let batteryValue: CGFloat = if let batteryLevel {
             CGFloat(clampBatteryPercentage(batteryLevel)) / 100.0
@@ -2047,7 +2047,7 @@ class BluetoothAudioManager: ObservableObject {
         lastListeningModeByAddress[address] = event.mode
         activeListeningModeEvent = event
 
-        print("🎧 [BluetoothAudioManager] 🎚️ AirPods listening mode changed: \(event.mode.displayName)")
+        Logger.log("🎧 [BluetoothAudioManager] 🎚️ AirPods listening mode changed: \(event.mode.displayName)", category: .lifecycle)
 
         HUDSuppressionCoordinator.shared.suppressVolumeHUD(for: 1.5)
 
@@ -2186,7 +2186,7 @@ class BluetoothAudioManager: ObservableObject {
     // MARK: - Cleanup
     
     private func cleanup() {
-        print("🎧 [BluetoothAudioManager] Cleaning up observers...")
+        Logger.log("🎧 [BluetoothAudioManager] Cleaning up observers...", category: .lifecycle)
         
         pollingTimer?.invalidate()
         pollingTimer = nil
@@ -2264,7 +2264,7 @@ private final class AirPodsListeningModeLogObserver {
                 self.process = nil
                 let runtime = Date().timeIntervalSince(startedAt)
                 guard let delay = self.restartPolicy.restartDelay(afterRuntime: runtime, baseDelay: 5) else {
-                    print("🎧 [BluetoothAudioManager] AirPods listening mode log observer keeps exiting; not restarting it this session")
+                    Logger.log("🎧 [BluetoothAudioManager] AirPods listening mode log observer keeps exiting; not restarting it this session", category: .lifecycle)
                     return
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -2277,10 +2277,10 @@ private final class AirPodsListeningModeLogObserver {
         do {
             try process.run()
             self.process = process
-            print("🎧 [BluetoothAudioManager] AirPods listening mode log observer started")
+            Logger.log("🎧 [BluetoothAudioManager] AirPods listening mode log observer started", category: .lifecycle)
         } catch {
             outputPipe.fileHandleForReading.readabilityHandler = nil
-            print("🎧 [BluetoothAudioManager] AirPods listening mode log observer unavailable: \(error.localizedDescription)")
+            Logger.log("🎧 [BluetoothAudioManager] AirPods listening mode log observer unavailable: \(error.localizedDescription)", category: .error)
         }
     }
 
@@ -2437,7 +2437,7 @@ private final class BluetoothLEBatteryReader: NSObject, CBCentralManagerDelegate
         guard state == .requesting else { return }
 
         if let error {
-            print("🎧 [BluetoothLEBatteryReader] Service discovery failed: \(error.localizedDescription)")
+            Logger.log("🎧 [BluetoothLEBatteryReader] Service discovery failed: \(error.localizedDescription)", category: .error)
             markPeripheralFinished(peripheral.identifier)
             return
         }
@@ -2454,7 +2454,7 @@ private final class BluetoothLEBatteryReader: NSObject, CBCentralManagerDelegate
         guard state == .requesting else { return }
 
         if let error {
-            print("🎧 [BluetoothLEBatteryReader] Characteristic discovery failed: \(error.localizedDescription)")
+            Logger.log("🎧 [BluetoothLEBatteryReader] Characteristic discovery failed: \(error.localizedDescription)", category: .error)
             markPeripheralFinished(peripheral.identifier)
             return
         }
@@ -2473,7 +2473,7 @@ private final class BluetoothLEBatteryReader: NSObject, CBCentralManagerDelegate
         defer { markPeripheralFinished(peripheral.identifier) }
 
         if let error {
-            print("🎧 [BluetoothLEBatteryReader] Battery read failed: \(error.localizedDescription)")
+            Logger.log("🎧 [BluetoothLEBatteryReader] Battery read failed: \(error.localizedDescription)", category: .error)
             return
         }
 

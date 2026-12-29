@@ -383,7 +383,7 @@ class SystemHUDManager {
         nativeHUDSuppressed = nil
         applyNativeHUDSuppression(for: flags)
         
-        print("System observer started (HUD: \(Defaults[.enableSystemHUD]), OSD: \(Defaults[.enableCustomOSD]), Vertical: \(Defaults[.enableVerticalHUD]), ThirdPartyDDC: \(Defaults[.enableThirdPartyDDCIntegration]), Provider: \(Defaults[.thirdPartyDDCProvider].displayName), ExternalVolumeListener: \(Defaults[.enableExternalVolumeControlListener]))")
+        Logger.log("System observer started (HUD: \(Defaults[.enableSystemHUD]), OSD: \(Defaults[.enableCustomOSD]), Vertical: \(Defaults[.enableVerticalHUD]), ThirdPartyDDC: \(Defaults[.enableThirdPartyDDCIntegration]), Provider: \(Defaults[.thirdPartyDDCProvider].displayName), ExternalVolumeListener: \(Defaults[.enableExternalVolumeControlListener]))", category: .lifecycle)
         isSystemOperationInProgress = false
     }
     
@@ -434,7 +434,7 @@ class SystemHUDManager {
         // Re-enable system HUD when we stop observing
         SystemOSDManager.enableSystemHUD()
         
-        print("System observer stopped")
+        Logger.log("System observer stopped", category: .lifecycle)
         isSystemOperationInProgress = false
     }
     

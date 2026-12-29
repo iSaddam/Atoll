@@ -70,21 +70,21 @@ struct IdleAnimationsSettingsSection: View {
                                     showingDeleteAlert = true
                                 },
                                 onEdit: {
-                                    print("🔧 [Edit] Attempting to edit animation: \(animation.name)")
-                                    print("🔧 [Edit] Animation source: \(animation.source)")
+                                    Logger.log("🔧 [Edit] Attempting to edit animation: \(animation.name)", category: .ui)
+                                    Logger.log("🔧 [Edit] Animation source: \(animation.source)", category: .ui)
                                     
                                     // Set state immediately
                                     editingExistingAnimation = animation
                                     
                                     switch animation.source {
                                     case .lottieFile(let url):
-                                        print("🔧 [Edit] Lottie file URL: \(url)")
-                                        print("🔧 [Edit] File exists: \(FileManager.default.fileExists(atPath: url.path))")
+                                        Logger.log("🔧 [Edit] Lottie file URL: \(url)", category: .ui)
+                                        Logger.log("🔧 [Edit] File exists: \(FileManager.default.fileExists(atPath: url.path))", category: .ui)
                                         editorSourceURL = url
                                         editorIsRemote = false
                                         
                                     case .lottieURL(let url):
-                                        print("🔧 [Edit] Lottie URL: \(url)")
+                                        Logger.log("🔧 [Edit] Lottie URL: \(url)", category: .ui)
                                         editorSourceURL = url
                                         editorIsRemote = true
                                     }
@@ -92,7 +92,7 @@ struct IdleAnimationsSettingsSection: View {
                                     // Show editor with slight delay to ensure state is set
                                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                                         showingEditor = true
-                                        print("🔧 [Edit] Sheet should now be visible")
+                                        Logger.log("🔧 [Edit] Sheet should now be visible", category: .ui)
                                     }
                                 }
                             )
@@ -229,7 +229,7 @@ struct IdleAnimationsSettingsSection: View {
             // Show editor with slight delay to ensure state is set
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                 showingEditor = true
-                print("📥 [Import] Opening editor for new import")
+                Logger.log("📥 [Import] Opening editor for new import", category: .ui)
             }
             
         case .failure(let error):
@@ -255,7 +255,7 @@ struct IdleAnimationsSettingsSection: View {
         // Show editor with slight delay to ensure state is set
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             showingEditor = true
-            print("📥 [Import] Opening editor for URL import")
+            Logger.log("📥 [Import] Opening editor for URL import", category: .ui)
         }
     }
 }

@@ -151,7 +151,9 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
         case AppleMusicFavoriting.bundleIdentifier,
              SpotifyController.bundleIdentifier,
              YouTubeMusicFavoriting.bundleIdentifier,
-             TidalAccessibility.bundleIdentifier:
+             TidalAccessibility.bundleIdentifier,
+             QQMusicController.bundleIdentifier,
+             NetEaseCloudMusicController.bundleIdentifier:
             return true
         default:
             return false
@@ -169,6 +171,10 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
             return YouTubeMusicFavoriting.default.isAvailable
         case TidalAccessibility.bundleIdentifier:
             return TidalAccessibility.isAvailable
+        case QQMusicController.bundleIdentifier:
+            return QQMusicMenuControl.isAvailable
+        case NetEaseCloudMusicController.bundleIdentifier:
+            return NetEaseMenuControl.isAvailable
         default:
             return false
         }
@@ -193,6 +199,10 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
             return await YouTubeMusicFavoriting.default.isCurrentTrackFavorited()
         case TidalAccessibility.bundleIdentifier:
             return await TidalAccessibility.isCurrentTrackFavorited()
+        case QQMusicController.bundleIdentifier:
+            return await QQMusicMenuControl.readFavorited()
+        case NetEaseCloudMusicController.bundleIdentifier:
+            return await NetEaseMenuControl.readFavorited()
         default:
             return nil
         }
@@ -211,6 +221,10 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
             )
         case YouTubeMusicFavoriting.bundleIdentifier:
             return await YouTubeMusicFavoriting.default.setCurrentTrackFavorited(favorited)
+        case QQMusicController.bundleIdentifier:
+            return await QQMusicMenuControl.setFavorited(favorited)
+        case NetEaseCloudMusicController.bundleIdentifier:
+            return await NetEaseMenuControl.setFavorited(favorited)
         default:
             return false
         }
@@ -224,6 +238,28 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
             let current = await TidalAccessibility.isShuffled() ?? playbackState.isShuffled
             guard await TidalAccessibility.setShuffled(!current) else { return }
             await MainActor.run { playbackState.isShuffled = !current }
+            return
+        }
+
+        if playbackState.bundleIdentifier == QQMusicController.bundleIdentifier,
+           let current = await QQMusicMenuControl.readModes() {
+            let target = !current.isShuffled
+            guard await QQMusicMenuControl.setShuffled(target) else { return }
+            await MainActor.run {
+                playbackState.isShuffled = target
+                if target { playbackState.repeatMode = .off }
+            }
+            return
+        }
+
+        if playbackState.bundleIdentifier == NetEaseCloudMusicController.bundleIdentifier,
+           let current = await NetEaseMenuControl.readModes() {
+            let target = !current.isShuffled
+            guard await NetEaseMenuControl.setShuffled(target) else { return }
+            await MainActor.run {
+                playbackState.isShuffled = target
+                if target { playbackState.repeatMode = .off }
+            }
             return
         }
 
@@ -247,6 +283,33 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
             }
             guard await TidalAccessibility.setRepeatMode(next) else { return }
             await MainActor.run { playbackState.repeatMode = next }
+            return
+        }
+
+        if playbackState.bundleIdentifier == QQMusicController.bundleIdentifier,
+           let current = await QQMusicMenuControl.readModes() {
+            let next: RepeatMode = current.repeatMode == .off ? .one : .off
+            guard await QQMusicMenuControl.setRepeatMode(next) else { return }
+            await MainActor.run {
+                playbackState.isShuffled = false
+                playbackState.repeatMode = next
+            }
+            return
+        }
+
+        if playbackState.bundleIdentifier == NetEaseCloudMusicController.bundleIdentifier,
+           let current = await NetEaseMenuControl.readModes() {
+            let next: RepeatMode
+            switch current.repeatMode {
+            case .off: next = .all
+            case .all: next = .one
+            case .one: next = .off
+            }
+            guard await NetEaseMenuControl.setRepeatMode(next) else { return }
+            await MainActor.run {
+                playbackState.isShuffled = false
+                playbackState.repeatMode = next
+            }
             return
         }
 
@@ -292,7 +355,7 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
                     .trimmingCharacters(in: .whitespacesAndNewlines),
                   !message.isEmpty
             else { return }
-            print("NowPlayingController [stderr]: \(message)")
+            Logger.log("NowPlayingController [stderr]: \(message)", category: .ui)
         }
         
         self.process = process
@@ -585,7 +648,7 @@ actor JSONLinesPipeHandler {
                 await onLine(decodedObject)
             }
         } catch {
-            print("Error processing JSON stream: \(error)")
+            Logger.log("Error processing JSON stream: \(error)", category: .error)
         }
     }
     
@@ -638,7 +701,7 @@ actor JSONLinesPipeHandler {
             try fileHandle.close()
             try pipe.fileHandleForWriting.close()
         } catch {
-            print("Error closing pipe handler: \(error)")
+            Logger.log("Error closing pipe handler: \(error)", category: .error)
         }
     }
 }

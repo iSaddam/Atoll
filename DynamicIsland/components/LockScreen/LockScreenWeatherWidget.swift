@@ -117,7 +117,8 @@ struct LockScreenWeatherWidget: View {
 			refreshTimer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { [weak self] _ in
 				self?.fireNow()
 			}
-			refreshTimer?.tolerance = 0
+			// 允许系统合并唤醒，减少锁屏期间的定时器唤醒次数。
+			refreshTimer?.tolerance = 5.0
 			if let refreshTimer {
 				RunLoop.main.add(refreshTimer, forMode: .common)
 			}
@@ -188,12 +189,12 @@ struct LockScreenWeatherWidget: View {
 				self.minuteTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
 					self?.fireNow()
 				}
-				self.minuteTimer?.tolerance = 0
+				self.minuteTimer?.tolerance = 1.0
 				if let minuteTimer {
 					RunLoop.main.add(minuteTimer, forMode: .common)
 				}
 			}
-			minuteTimer?.tolerance = 0
+			minuteTimer?.tolerance = 1.0
 			if let minuteTimer {
 				RunLoop.main.add(minuteTimer, forMode: .common)
 			}

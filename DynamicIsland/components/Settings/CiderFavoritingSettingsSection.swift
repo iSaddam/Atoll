@@ -29,7 +29,7 @@ struct CiderFavoritingSettingsSection: View {
 
     var body: some View {
         Section {
-            // No `settingsHighlight` here: `SettingsTab` is private to
+            // No `settingsHighlight` here: `SettingsTab` is defined in
             // SettingsView, and the sibling Spotify sections do without it too.
             SecureField(String(localized: "API token"), text: $token)
                 .textFieldStyle(.roundedBorder)

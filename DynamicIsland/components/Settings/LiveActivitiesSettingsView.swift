@@ -1,0 +1,268 @@
+//
+//  LiveActivitiesSettingsView.swift
+//  DynamicIsland
+//
+//  Split from SettingsView.swift for maintainability.
+//
+import AppKit
+import AVFoundation
+import Combine
+import Defaults
+import EventKit
+import KeyboardShortcuts
+import LaunchAtLogin
+import LottieUI
+import SwiftUI
+import SwiftUIIntrospect
+import UniformTypeIdentifiers
+
+struct LiveActivitiesSettings: View {
+    @ObservedObject var coordinator = DynamicIslandViewCoordinator.shared
+    @ObservedObject var recordingManager = ScreenRecordingManager.shared
+    @ObservedObject var privacyManager = PrivacyIndicatorManager.shared
+    @ObservedObject var doNotDisturbManager = DoNotDisturbManager.shared
+    @ObservedObject private var fullDiskAccessPermission = FullDiskAccessPermissionStore.shared
+
+    @Default(.enableScreenRecordingDetection) var enableScreenRecordingDetection
+    @Default(.showRecordingIndicator) var showRecordingIndicator
+    @Default(.recordingHoverStyle) var recordingHoverStyle
+    @Default(.recordingControlMode) var recordingControlMode
+    @Default(.enableDoNotDisturbDetection) var enableDoNotDisturbDetection
+    @Default(.focusIndicatorNonPersistent) var focusIndicatorNonPersistent
+    @Default(.capsLockIndicatorTintMode) var capsLockTintMode
+
+    private func highlightID(_ title: String) -> String {
+        SettingsTab.liveActivities.highlightID(for: title)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(
+                    "Enable music live activity",
+                    isOn: $coordinator.musicLiveActivityEnabled.animation()
+                )
+                .settingsHighlight(id: highlightID("Enable music live activity"))
+            } header: {
+                Text("Media Live Activity")
+            } footer: {
+                Text("Use the Media tab to configure sneak peek, lyrics, and floating media controls.")
+            }
+
+            Section {
+                Defaults.Toggle(key: .enableReminderLiveActivity) {
+                    Text("Enable reminder live activity")
+                }
+                .settingsHighlight(id: highlightID("Enable reminder live activity"))
+            } header: {
+                Text("Reminder Live Activity")
+            } footer: {
+                Text("Configure countdown style and lock screen widgets in the Calendar tab.")
+            }
+
+            Section {
+                Defaults.Toggle(key: .enableScreenRecordingDetection) {
+                    Text("Enable screen recording detection")
+                }
+                .settingsHighlight(id: highlightID("Enable Screen Recording Detection"))
+
+                Defaults.Toggle(key: .showRecordingIndicator) {
+                    Text("Show recording indicator")
+                }
+                .disabled(!enableScreenRecordingDetection)
+                .settingsHighlight(id: highlightID("Show Recording Indicator"))
+
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingsSegmentedPicker(
+                        "Recording controls",
+                        selection: $recordingControlMode,
+                        items: Array(RecordingControlMode.allCases)
+                    ) { $0.title }
+
+                    Text("Indicator only keeps the recording live activity passive. With stop button enables native recording controls.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .disabled(!enableScreenRecordingDetection)
+                .settingsHighlight(id: highlightID("Recording Controls"))
+
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingsSegmentedPicker(
+                        "Recording hover style",
+                        selection: $recordingHoverStyle,
+                        items: Array(RecordingHoverStyle.allCases)
+                    ) { $0.title }
+
+                    Text("Default uses the expanded recording HUD. Inline keeps the stop control inside the notch height.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .disabled(!enableScreenRecordingDetection || !showRecordingIndicator || recordingControlMode != .withStopButton)
+                .settingsHighlight(id: highlightID("Recording Hover Style"))
+
+                if recordingManager.isMonitoring {
+                    LabeledContent("Detection status") {
+                        if recordingManager.isRecording {
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(Color.red)
+                                    .frame(width: 8, height: 8)
+                                Text("Recording Detected")
+                                    .foregroundColor(.red)
+                            }
+                        } else {
+                            Text("Active - No Recording")
+                                .foregroundColor(.green)
+                        }
+                    }
+                }
+            } header: {
+                Text("Screen recording")
+            } footer: {
+                Text("Uses event-driven private API for real-time screen recording detection")
+            }
+
+            Section {
+                if !fullDiskAccessPermission.isAuthorized {
+                    SettingsPermissionCallout(
+                        title: String(localized: "Custom Focus metadata"),
+                        message: String(localized: "Full Disk Access unlocks custom Focus icons, colors, and labels. Standard Focus detection still works without it—grant access only if you need personalized indicators."),
+                        icon: "externaldrive.fill",
+                        iconColor: .purple,
+                        requestButtonTitle: String(localized: "Request Full Disk Access"),
+                        openSettingsButtonTitle: String(localized: "Open Privacy & Security"),
+                        requestAction: { fullDiskAccessPermission.requestAccessPrompt() },
+                        openSettingsAction: { fullDiskAccessPermission.openSystemSettings() }
+                    )
+                }
+
+                Defaults.Toggle(key: .enableDoNotDisturbDetection) {
+                    Text("Enable Focus detection")
+                }
+                .settingsHighlight(id: highlightID("Enable Focus Detection"))
+
+                Defaults.Toggle(key: .showDoNotDisturbIndicator) {
+                    Text("Show Focus indicator")
+                }
+                .disabled(!enableDoNotDisturbDetection)
+                .settingsHighlight(id: highlightID("Show Focus Indicator"))
+
+                Defaults.Toggle(key: .showDoNotDisturbLabel) {
+                    Text("Show Focus label")
+                }
+                .disabled(!enableDoNotDisturbDetection || focusIndicatorNonPersistent)
+                .help(focusIndicatorNonPersistent ? "Labels are forced to compact on/off text while brief toast mode is enabled." : "Show the active Focus name inside the indicator.")
+                .settingsHighlight(id: highlightID("Show Focus Label"))
+
+                Defaults.Toggle(key: .focusIndicatorNonPersistent) {
+                    Text("Show Focus as brief toast")
+                }
+                .disabled(!enableDoNotDisturbDetection)
+                .settingsHighlight(id: highlightID("Show Focus as brief toast"))
+                .help("When enabled, Focus appears briefly (on/off) and then collapses instead of staying visible.")
+
+                if doNotDisturbManager.isMonitoring {
+                    LabeledContent("Focus status") {
+                        if doNotDisturbManager.isDoNotDisturbActive {
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(Color.purple)
+                                    .frame(width: 8, height: 8)
+                                Text(doNotDisturbManager.currentFocusModeName.isEmpty ? String(localized: "Focus Enabled") : doNotDisturbManager.currentFocusModeName)
+                                    .foregroundColor(.purple)
+                            }
+                        } else {
+                            Text("Active - No Focus")
+                                .foregroundColor(.green)
+                        }
+                    }
+                } else {
+                    LabeledContent("Focus status") {
+                        Text("Disabled")
+                            .foregroundColor(.secondary)
+                    }
+                }
+            } header: {
+                Text("Do Not Disturb")
+            } footer: {
+                Text("Listens for Focus session changes via distributed notifications")
+            }
+
+            Section {
+                Defaults.Toggle(key: .enableCapsLockIndicator) {
+                    Text("Show Caps Lock indicator")
+                }
+                .settingsHighlight(id: highlightID("Show Caps Lock Indicator"))
+
+                Defaults.Toggle(key: .showCapsLockLabel) {
+                    Text("Show Caps Lock label")
+                }
+                .disabled(!Defaults[.enableCapsLockIndicator])
+                .settingsHighlight(id: highlightID("Show Caps Lock label"))
+
+                SettingsSegmentedPicker(
+                    "Caps Lock color",
+                    selection: $capsLockTintMode,
+                    items: Array(CapsLockIndicatorTintMode.allCases)
+                ) { $0.displayName }
+                .disabled(!Defaults[.enableCapsLockIndicator])
+                .settingsHighlight(id: highlightID("Caps Lock color"))
+            } header: {
+                Text("Caps Lock indicator")
+            } footer: {
+                Text("Adds a notch HUD when Caps Lock is enabled, with optional label and tint controls.")
+            }
+
+            Section {
+                Defaults.Toggle(key: .enableCameraDetection) {
+                    Text("Enable camera detection")
+                }
+                .settingsHighlight(id: highlightID("Enable Camera Detection"))
+                Defaults.Toggle(key: .enableMicrophoneDetection) {
+                    Text("Enable microphone detection")
+                }
+                .settingsHighlight(id: highlightID("Enable Microphone Detection"))
+
+                if privacyManager.isMonitoring {
+                    LabeledContent("Camera status") {
+                        if privacyManager.cameraActive {
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(Color.green)
+                                    .frame(width: 8, height: 8)
+                                Text("Camera Active")
+                                    .foregroundColor(.green)
+                            }
+                        } else {
+                            Text("Inactive")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
+                    LabeledContent("Microphone status") {
+                        if privacyManager.microphoneActive {
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(Color.yellow)
+                                    .frame(width: 8, height: 8)
+                                Text("Microphone Active")
+                                    .foregroundColor(.yellow)
+                            }
+                        } else {
+                            Text("Inactive")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+            } header: {
+                Text("Privacy indicators")
+            } footer: {
+                Text("Shows green camera icon and yellow microphone icon when in use. Uses event-driven CoreAudio and CoreMediaIO APIs.")
+            }
+        }
+        .navigationTitle("Live Activities")
+        .onAppear {
+            fullDiskAccessPermission.refreshStatus()
+        }
+    }
+}

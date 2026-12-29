@@ -28,10 +28,8 @@ struct DynamicIslandHeader: View {
     @ObservedObject var screenCleaningManager = ScreenCleaningManager.shared
     @ObservedObject var keyboardCleaningManager = KeyboardCleaningManager.shared
     @ObservedObject var caffeinateManager = CaffeinateManager.shared
-    @State private var showColorPickerPopover = false
     @State private var showPerAppVolumePopover = false
     @State private var showCaffeinatePopover = false
-    @Default(.showColorPickerIcon) var showColorPickerIcon
     @Default(.enablePerAppVolume) var enablePerAppVolume
     @Default(.showPerAppVolumeIcon) var showPerAppVolumeIcon
     @Default(.enableCaffeinate) var enableCaffeinate
@@ -52,7 +50,6 @@ struct DynamicIslandHeader: View {
     /// 16pt of ink height, which is what actually makes a mixed row look even.
     private static let headerGlyphSizes: [String: CGFloat] = [
         "web.camera": 14.5,
-        "eyedropper": 14.3,
         "gearshape": 14.2,
         // Not solved against measured ink the way the others were: the three
         // sliders stand slightly taller, so this trims to match.
@@ -121,39 +118,6 @@ struct DynamicIslandHeader: View {
                                 }
                         }
                         .buttonStyle(PlainButtonStyle())
-                    }
-                    
-                    // ColorPicker button
-                    if Defaults[.enableColorPickerFeature] && showColorPickerIcon{
-                        Button(action: {
-                            switch Defaults[.colorPickerDisplayMode] {
-                            case .panel:
-                                ColorPickerPanelManager.shared.toggleColorPickerPanel()
-                            case .popover:
-                                showColorPickerPopover.toggle()
-                            }
-                        }) {
-                            Capsule()
-                                .fill(.black)
-                                .frame(width: 30, height: 30)
-                                .overlay {
-                                    headerGlyph("eyedropper")
-                                }
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                        .popover(isPresented: $showColorPickerPopover, arrowEdge: .bottom) {
-                            ColorPickerPopover()
-                        }
-                        .onChange(of: showColorPickerPopover) { isActive in
-                            vm.isColorPickerPopoverActive = isActive
-                            
-                            // If popover was closed, trigger a hover recheck
-                            if !isActive {
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                                    vm.shouldRecheckHover.toggle()
-                                }
-                            }
-                        }
                     }
                     
                     if enablePerAppVolume && showPerAppVolumeIcon {
@@ -335,12 +299,11 @@ struct DynamicIslandHeader: View {
 private extension DynamicIslandHeader {
     var shouldSuppressStatusIndicators: Bool {
         Defaults[.settingsIconInNotch]
-            && Defaults[.showColorPickerIcon]
     }
 }
 
-/// Quick toggle button in the notch: same capsule styling as the existing camera/color-picker
-/// buttons, just with an added "active" highlight state.
+/// Quick toggle button in the notch: same capsule styling as the existing camera button,
+/// just with an added "active" highlight state.
 private struct QuickToggleButton<Glyph: View>: View {
     let isActive: Bool
     let help: LocalizedStringKey

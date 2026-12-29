@@ -3,7 +3,7 @@ import Security
 
 /// 一次性移除已下线功能留下的本地数据，避免旧内容和凭据继续占用空间。
 enum LegacyFeatureDataCleanup {
-    private static let cleanupMarkerKey = "didCleanRemovedFeatureDataV3"
+    private static let cleanupMarkerKey = "didCleanRemovedFeatureDataV5"
     private static let keychainService = "com.Ebullioscopic.Atoll.AIProviderKeys"
 
     static func performIfNeeded(defaults: UserDefaults = .standard) {
@@ -84,6 +84,17 @@ enum LegacyFeatureDataCleanup {
                 succeeded = false
                 Logger.log(
                     "[LegacyFeatureDataCleanup] Could not remove \(account) from Keychain (OSStatus \(status))",
+                    category: .warning
+                )
+            }
+        }
+
+        for service in removedKeychainServices {
+            let status = deleteKeychainItems(service: service)
+            if status != errSecSuccess && status != errSecItemNotFound {
+                succeeded = false
+                Logger.log(
+                    "[LegacyFeatureDataCleanup] Could not remove \(service) from Keychain (OSStatus \(status))",
                     category: .warning
                 )
             }
@@ -202,7 +213,31 @@ enum LegacyFeatureDataCleanup {
         "extensionDiagnosticsLoggingEnabled",
         "extensionLiveActivityCapacity",
         "extensionLockScreenWidgetCapacity",
-        "extensionNotchExperienceCapacity"
+        "extensionNotchExperienceCapacity",
+        // Color Picker 与 LLM Usage 已下线：清理对应的偏好设置。
+        "ColorPickerHistory",
+        "enableColorPickerFeature",
+        "showColorFormats",
+        "colorPickerDisplayMode",
+        "colorHistorySize",
+        "showColorPickerIcon",
+        "enableLLMUsageFeature",
+        "enableUsageRemainingDisplay",
+        "enableClaudeProvider",
+        "enableCodexProvider",
+        "enableCopilotProvider",
+        "copilotHost",
+        "enableCursorProvider",
+        "enableAntigravityProvider",
+        "enableNewAPIProvider",
+        "enableOpenRouterProvider",
+        "enableDeepSeekProvider",
+        "openRouterUsageAnalytics",
+        "newAPIAccounts",
+        // 独立锁屏提醒小组件链路已移除：清理遗留的偏好设置。
+        "enableLockScreenReminderWidget",
+        "lockScreenReminderWidgetHorizontalAlignment",
+        "lockScreenReminderWidgetVerticalOffset"
     ]
 
     private static let removedKeychainAccounts = [
@@ -213,12 +248,43 @@ enum LegacyFeatureDataCleanup {
         "openai-compatible-api-key"
     ]
 
-    private static func deleteKeychainItem(account: String) -> OSStatus {
+    /// LLM Usage 写入过的 Keychain service（账号 ID / host 不固定，按 service 整体清理）。
+    private static let removedKeychainServices = [
+        "com.Ebullioscopic.Atoll.openrouter",
+        "com.Ebullioscopic.Atoll.deepseek",
+        "com.Ebullioscopic.Atoll.new-api",
+        "com.Ebullioscopic.Atoll.copilot-usage"
+    ]
+
+    private static func deleteKeychainItem(account: String, service: String = keychainService) -> OSStatus {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService,
+            kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
         return SecItemDelete(query as CFDictionary)
+    }
+
+    private static func deleteKeychainItems(service: String) -> OSStatus {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return errSecSuccess }
+        guard status == errSecSuccess else { return status }
+        let items = result as? [[String: Any]] ?? []
+        var finalStatus: OSStatus = errSecSuccess
+        for item in items {
+            guard let account = item[kSecAttrAccount as String] as? String else { continue }
+            let deleteStatus = deleteKeychainItem(account: account, service: service)
+            if deleteStatus != errSecSuccess && deleteStatus != errSecItemNotFound {
+                finalStatus = deleteStatus
+            }
+        }
+        return finalStatus
     }
 }
