@@ -11,13 +11,44 @@ import SwiftUI
 struct HomeSettings: View {
     @Default(.showCalendar) private var showCalendar
     @Default(.showActivityMonitor) private var showActivityMonitor
+    @Default(.showAgentActivity) private var showAgentActivity
     @Default(.selectedHomeWidget) private var selectedHomeWidget
     @Default(.showCalendarBesideMusicPlayer) private var showCalendarBesideMusicPlayer
     @Default(.showActivityMonitorCPU) private var showActivityMonitorCPU
     @Default(.showActivityMonitorMemory) private var showActivityMonitorMemory
     @Default(.showActivityMonitorNetwork) private var showActivityMonitorNetwork
     @Default(.showActivityMonitorDisk) private var showActivityMonitorDisk
+    @Default(.showActivityMonitorGPU) private var showActivityMonitorGPU
+    @Default(.showActivityMonitorFan) private var showActivityMonitorFan
+    @Default(.showActivityMonitorTemperature) private var showActivityMonitorTemperature
+    @Default(.activityMonitorTemperatureUnit) private var temperatureUnit
+    @Default(.activityMonitorFanUnit) private var fanUnit
+    @Default(.showActivityMonitorHistory) private var showHistory
+    @Default(.activityMonitorHistoryWindow) private var historyWindow
     @Default(.activityMonitorRefreshInterval) private var refreshInterval
+    @ObservedObject private var monitorManager = ActivityMonitorManager.shared
+
+    private var enabledWidgets: [HomeWidget] {
+        HomeWidget.allCases.filter { widget in
+            switch widget {
+            case .calendar: return showCalendar
+            case .activityMonitor: return showActivityMonitor
+            case .agentActivity: return showAgentActivity
+            }
+        }
+    }
+
+    private var activeWidgetBinding: Binding<HomeWidget> {
+        Binding(
+            get: {
+                if enabledWidgets.contains(selectedHomeWidget) {
+                    return selectedHomeWidget
+                }
+                return enabledWidgets.first ?? .calendar
+            },
+            set: { selectedHomeWidget = $0 }
+        )
+    }
 
     private func highlightID(_ title: String) -> String {
         SettingsTab.home.highlightID(for: title)
@@ -34,15 +65,19 @@ struct HomeSettings: View {
                     Text("Activity Monitor")
                 }
                 .settingsHighlight(id: highlightID("Activity Monitor"))
+                Defaults.Toggle(key: .showAgentActivity) {
+                    Text("Agent Activity")
+                }
+                .settingsHighlight(id: highlightID("Agent Activity"))
 
-                Text("Enable one or more widgets for the Home tab. When both are enabled, switch between them with the buttons in the notch header.")
+                Text("Enable one or more widgets for the Home tab. When more than one is enabled, switch between them with the buttons in the notch header.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if showCalendar && showActivityMonitor {
-                    Picker("Active widget", selection: $selectedHomeWidget) {
-                        ForEach(HomeWidget.allCases) { widget in
+                if enabledWidgets.count > 1 {
+                    Picker("Active widget", selection: activeWidgetBinding) {
+                        ForEach(enabledWidgets) { widget in
                             Text(widget.title).tag(widget)
                         }
                     }
@@ -53,7 +88,7 @@ struct HomeSettings: View {
                 Defaults.Toggle(key: .showCalendarBesideMusicPlayer) {
                     Text("Show beside media player")
                 }
-                .disabled(!showCalendar && !showActivityMonitor)
+                .disabled(enabledWidgets.isEmpty)
                 .settingsHighlight(id: highlightID("Show beside media player"))
 
                 Text("Turn this off to give the media player the whole Home tab. Enabled widgets still appear there when the player is hidden.")
@@ -82,6 +117,25 @@ struct HomeSettings: View {
                         Text("Disk")
                     }
                     .settingsHighlight(id: highlightID("Disk"))
+                    if monitorManager.capabilities.supportsGPU {
+                        Defaults.Toggle(key: .showActivityMonitorGPU) {
+                            Text("GPU")
+                        }
+                        .settingsHighlight(id: highlightID("GPU"))
+                    }
+                    if monitorManager.capabilities.supportsFan {
+                        Defaults.Toggle(key: .showActivityMonitorFan) {
+                            Text("Fan")
+                        }
+                        .settingsHighlight(id: highlightID("Fan"))
+                    }
+                    if monitorManager.capabilities.supportsTemperature,
+                       monitorManager.capabilities.supportsGPU || monitorManager.capabilities.supportsFan {
+                        Defaults.Toggle(key: .showActivityMonitorTemperature) {
+                            Text("Temperature")
+                        }
+                        .settingsHighlight(id: highlightID("Temperature"))
+                    }
 
                     Picker("Refresh interval", selection: $refreshInterval) {
                         Text(verbatim: "1s").tag(1.0)
@@ -90,7 +144,39 @@ struct HomeSettings: View {
                     }
                     .settingsHighlight(id: highlightID("Refresh interval"))
 
-                    Text("Activity Monitor samples only while its view is on screen; closing the notch stops all timers. Click the CPU or Memory card to see the busiest processes.")
+                    if monitorManager.capabilities.supportsFan {
+                        Picker("Fan unit", selection: $fanUnit) {
+                            ForEach(ActivityFanUnit.allCases) { unit in
+                                Text(unit.title).tag(unit)
+                            }
+                        }
+                        .settingsHighlight(id: highlightID("Fan unit"))
+                    }
+
+                    if monitorManager.capabilities.supportsTemperature {
+                        Picker("Temperature unit", selection: $temperatureUnit) {
+                            ForEach(ActivityTemperatureUnit.allCases) { unit in
+                                Text(unit.title).tag(unit)
+                            }
+                        }
+                        .settingsHighlight(id: highlightID("Temperature unit"))
+                    }
+
+                    Defaults.Toggle(key: .showActivityMonitorHistory) {
+                        Text("Show history graphs")
+                    }
+                    .settingsHighlight(id: highlightID("Show history graphs"))
+
+                    if showHistory {
+                        Picker("History window", selection: $historyWindow) {
+                            Text(verbatim: "30s").tag(30.0)
+                            Text(verbatim: "60s").tag(60.0)
+                            Text("5 min").tag(300.0)
+                        }
+                        .settingsHighlight(id: highlightID("History window"))
+                    }
+
+                    Text("Activity Monitor samples only while its view is on screen and only for enabled cards. Unsupported GPU, fan or temperature sensors are hidden automatically. Click the CPU or Memory card to see the busiest processes.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -100,5 +186,15 @@ struct HomeSettings: View {
             }
         }
         .navigationTitle("Home")
+        .onAppear {
+            if showActivityMonitor {
+                monitorManager.refreshSensorCapabilities()
+            }
+        }
+        .onChange(of: showActivityMonitor) { _, isEnabled in
+            if isEnabled {
+                monitorManager.refreshSensorCapabilities()
+            }
+        }
     }
 }

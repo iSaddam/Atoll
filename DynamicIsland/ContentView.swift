@@ -49,6 +49,7 @@ struct ContentView: View {
     @ObservedObject var privacyManager = PrivacyIndicatorManager.shared
     @ObservedObject var doNotDisturbManager = DoNotDisturbManager.shared
     @ObservedObject var lockScreenManager = LockScreenManager.shared
+    @ObservedObject var agentTaskManager = AgentTaskManager.shared
     @ObservedObject private var networkConnectivityManager = NetworkConnectivityManager.shared
     @ObservedObject private var menuBarLayout = MenuBarLayout.shared
     /// Width of the closed-notch content, measured so its left edge can be
@@ -75,6 +76,7 @@ struct ContentView: View {
     @Default(.showDoNotDisturbIndicator) var showDoNotDisturbIndicator
     @Default(.enableScreenRecordingDetection) var enableScreenRecordingDetection
     @Default(.showRecordingIndicator) var showRecordingIndicator
+    @Default(.showAgentPetInClosedNotch) var showAgentPetInClosedNotch
     @Default(.recordingHoverStyle) var recordingHoverStyle
     @Default(.recordingControlMode) var recordingControlMode
     @Default(.enableCapsLockIndicator) var enableCapsLockIndicator
@@ -1161,6 +1163,15 @@ struct ContentView: View {
                       } else if vm.notchState == .closed && capsLockManager.isCapsLockActive && Defaults[.enableCapsLockIndicator] && !vm.hideOnClosed && !lockScreenManager.isLocked {
                           InlineHUD(type: .constant(.capsLock), value: .constant(1.0), icon: .constant(""), hoverAnimation: $isHovering, gestureProgress: $gestureProgress)
                               .transition(AnyTransition.move(edge: .trailing).combined(with: .opacity))
+                      } else if !isCurrentScreenExpansionVisible
+                                    && vm.notchState == .closed
+                                    && showAgentPetInClosedNotch
+                                    && agentTaskManager.featuredAgent != nil
+                                    && musicSecondary == nil
+                                    && !vm.hideOnClosed
+                                    && !lockScreenManager.isLocked {
+                          AgentPetLiveActivity(isHovering: isHovering)
+                              .transition(closedLiveActivitySwapTransition)
                       } else if canShowMusicDuringExpansion && musicPairingEligible {
                           MusicLiveActivity(secondary: musicSecondary)
                               .id("closed-music-live-activity")

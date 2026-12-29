@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Home:** The Home tab can keep Calendar and Activity Monitor enabled together; when both are on, buttons in the notch header switch between them. The active widget can sit beside the media player or take the whole Home tab when the player is hidden.
-- **Activity Monitor:** A new Activity Monitor can occupy the Home tab with live CPU, memory, network and disk graphs, load average and memory pressure. Clicking the CPU or Memory card shows the busiest processes, sorted by CPU or memory. Sampling runs only while the view is on screen.
+- **Activity Monitor:** A new Activity Monitor can occupy the Home tab with live CPU, memory, network and disk graphs and memory pressure. Clicking the CPU or Memory card shows the busiest processes, sorted by CPU or memory. Sampling runs only while the view is on screen.
+- **Activity Monitor:** Added GPU utilization and VRAM, fan speed (RPM or percentage) and CPU/GPU temperature monitoring with per-card switches, configurable units, optional history graphs and a selectable history window. Unsupported sensors are hidden automatically and only enabled cards are sampled.
+- **Agents:** Added local Agent task monitoring for Codex, OpenCode, Claude Code and other CLI agents. A mini pet live activity appears in the closed notch while a task is active, and an Agent Activity Home widget shows task title, elapsed time, CPU usage and active state. Pets now follow Codex's selected avatar or packages installed from codex-pets.net; generated placeholder pets and Lottie presets were removed. Monitoring stays local and reads no conversation content.
 - **Updates:** Check for Updates now reads the appcast feeds from this repository (`iSaddam/Atoll`) instead of the upstream Atoll feed.
 - **Lyrics:** With the Apple Music media source, timed lyrics saved on the track itself are used first, and plain ones when no online source has lyrics. (#958)
 - **Lyrics:** The Sweep highlight follows each word's real timing when the lyrics have it (NetEase fallback or enhanced LRC tags) instead of estimating it from word length. (#959)
@@ -19,9 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Weather:** Added QWeather (和风天气) as a lock-screen weather provider for mainland China, with configurable API key/host, China AQI categories, and automatic fallback to Open-Meteo and wttr.in.
 
 ### Changed
+- **Activity Monitor:** Removed the load average from the header and expanded the Home card grid to fit up to six configurable metrics (CPU, memory, network, disk, GPU and fan).
 - **Onboarding:** The welcome flow is redesigned as a native macOS setup: it shows what Atoll does, explains each permission before asking (each can be skipped), lets you pick the standard or minimalistic layout, and has Back and Continue buttons with a progress indicator.
 - **Media:** The floating media controls now share the notch's shape, with curved top edges and small bottom corners, and flow out of the top of the screen like a drop of liquid, then pull back in when they hide. With Reduce Motion on, they fade instead.
 - **Settings:** The Settings window looks and reads more like System Settings, with matching sidebar icons, tidier grouping and sentence-case section headings.
+- **Agents:** The closed-notch agent activity now balances its left and right wings around the physical notch, keeping the pet at its original side position while giving status text enough clearance to avoid clipping.
+- **Agents:** Redesigned the Agent Activity home card with a clearer identity/status row, two-line task title and compact metrics. Attachment-template titles such as `# Files mentioned by the user` now fall back to Codex's clean thread name or request text.
 - **Localization:** More of Atoll shows up in French: status and error messages, menu titles and several labels that were always in English now go through the string catalog, with French text for them and for strings added since #935. (#976)
 - **Calendar:** The date picker offers the week and the month; the 3-day view is gone. Chinese dates no longer carry the "日" suffix, and Sunday is shown as "天".
 - **Media:** While a track is playing, the player no longer shows the music app's logo, and falls back to the built-in artwork placeholder when a track has no artwork of its own.

@@ -264,6 +264,7 @@ struct Media: View {
     @Default(.autoHideInactiveNotchMediaPlayer) private var autoHideInactiveNotchMediaPlayer
     @Default(.showCalendar) private var showCalendar
     @Default(.showActivityMonitor) private var showActivityMonitor
+    @Default(.showAgentActivity) private var showAgentActivity
     @Default(.showCalendarBesideMusicPlayer) private var showCalendarBesideMusicPlayer
     @Default(.enableLyrics) private var enableLyrics
     @Default(.pinLyricsWhenClosed) private var pinLyricsWhenClosed
@@ -295,7 +296,7 @@ struct Media: View {
 
     /// 首页内容占用播放器旁空间时，歌词只保留艺术家名下方的一行。
     private var homeWidgetBesidePlayer: Bool {
-        (showCalendar || showActivityMonitor) && showCalendarBesideMusicPlayer
+        (showCalendar || showActivityMonitor || showAgentActivity) && showCalendarBesideMusicPlayer
     }
 
     var body: some View {

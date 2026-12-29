@@ -454,6 +454,7 @@ struct MusicControlsView: View {
     @Default(.enableLyrics) private var enableLyrics
     @Default(.showCalendar) private var showCalendar
     @Default(.showActivityMonitor) private var showActivityMonitor
+    @Default(.showAgentActivity) private var showAgentActivity
     @State private var songInfoHeight: CGFloat = 0
     @Default(.showCalendarBesideMusicPlayer) private var showCalendarBesideMusicPlayer
     private let seekInterval: TimeInterval = 10
@@ -524,7 +525,7 @@ struct MusicControlsView: View {
                 frameWidth: width
             )
             .fontWeight(.medium)
-            if enableLyrics && (showCalendar || showActivityMonitor) && showCalendarBesideMusicPlayer {
+            if enableLyrics && (showCalendar || showActivityMonitor || showAgentActivity) && showCalendarBesideMusicPlayer {
                 let transition = AnyTransition.asymmetric(
                     insertion: .move(edge: .bottom).combined(with: .opacity),
                     removal: .move(edge: .top).combined(with: .opacity)
@@ -918,6 +919,7 @@ struct NotchHomeView: View {
     @Default(.autoHideInactiveNotchMediaPlayer) private var autoHideInactiveNotchMediaPlayer
     @Default(.showCalendar) private var showCalendar
     @Default(.showActivityMonitor) private var showActivityMonitor
+    @Default(.showAgentActivity) private var showAgentActivity
     @Default(.selectedHomeWidget) private var selectedHomeWidget
     @Default(.showCalendarBesideMusicPlayer) private var showCalendarBesideMusicPlayer
     @Default(.enableLyrics) private var enableLyrics
@@ -934,19 +936,12 @@ struct NotchHomeView: View {
 
     /// 首页是否至少启用了一个组件。
     private var showsHomeContent: Bool {
-        showCalendar || showActivityMonitor
+        showCalendar || showActivityMonitor || showAgentActivity
     }
 
     /// 当前实际显示的组件：选中的组件被关闭时自动回退到另一个已启用的组件。
     private var activeHomeWidget: HomeWidget? {
-        switch selectedHomeWidget {
-        case .calendar:
-            if showCalendar { return .calendar }
-            return showActivityMonitor ? .activityMonitor : nil
-        case .activityMonitor:
-            if showActivityMonitor { return .activityMonitor }
-            return showCalendar ? .calendar : nil
-        }
+        resolvedHomeWidget()
     }
 
     /// 首页内容可以设置成只在播放器隐藏时才出现 (#920)。
@@ -969,6 +964,9 @@ struct NotchHomeView: View {
                         syncHomeContentDeferred()
                     }
                     .onChange(of: showActivityMonitor) { _, _ in
+                        syncHomeContentDeferred()
+                    }
+                    .onChange(of: showAgentActivity) { _, _ in
                         syncHomeContentDeferred()
                     }
             }
@@ -1050,6 +1048,8 @@ struct NotchHomeView: View {
             } else {
                 ActivityMonitorHomeView()
             }
+        case .agentActivity:
+            AgentActivityHomeView(isCompact: shouldShowMusicPlayer)
         case nil:
             EmptyView()
         }

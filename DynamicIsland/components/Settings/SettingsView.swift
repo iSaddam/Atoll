@@ -48,6 +48,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case media
     case devices
     case calendar
+    case agents
     case hudAndOSD
     case battery
     case downloads
@@ -62,7 +63,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general, .home, .appearance:                                   return .core
         case .media, .liveActivities, .lockScreen, .devices:                 return .mediaAndDisplay
         case .hudAndOSD, .battery, .shortcuts:                               return .system
-        case .calendar:                                                       return .productivity
+        case .calendar, .agents:                                              return .productivity
         case .downloads:                                                      return .utilities
         case .about:                                                          return .utilities
         }
@@ -78,6 +79,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .media: return String(localized: "Media")
         case .devices: return String(localized: "Devices")
         case .calendar: return String(localized: "Calendar")
+        case .agents: return String(localized: "Agents")
         case .hudAndOSD: return String(localized: "Controls")
         case .battery: return String(localized: "Battery")
         case .downloads: return String(localized: "Downloads")
@@ -96,6 +98,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .media: return "play.laptopcomputer"
         case .devices: return "headphones"
         case .calendar: return "calendar"
+        case .agents: return "pawprint.fill"
         case .hudAndOSD: return "dial.medium.fill"
         case .battery: return "battery.100.bolt"
         case .downloads: return "square.and.arrow.down"
@@ -116,6 +119,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .media: return .pink
         case .devices: return .blue
         case .calendar: return .red
+        case .agents: return .purple
         case .hudAndOSD: return .cyan
         case .battery: return .green
         case .downloads: return .blue
@@ -246,13 +250,29 @@ enum SettingsSearchIndex {
         // Home
         SettingsSearchEntry(tab: .home, title: "Calendar", keywords: ["home", "widget", "calendar", "coexist"], highlightID: SettingsTab.home.highlightID(for: "Calendar")),
         SettingsSearchEntry(tab: .home, title: "Activity Monitor", keywords: ["home", "widget", "activity monitor", "cpu", "memory", "network", "disk"], highlightID: SettingsTab.home.highlightID(for: "Activity Monitor")),
-        SettingsSearchEntry(tab: .home, title: "Active widget", keywords: ["home", "widget", "switch", "calendar", "activity monitor"], highlightID: SettingsTab.home.highlightID(for: "Active widget")),
+        SettingsSearchEntry(tab: .home, title: "Agent Activity", keywords: ["home", "widget", "agent", "pet", "codex", "opencode", "claude"], highlightID: SettingsTab.home.highlightID(for: "Agent Activity")),
+        SettingsSearchEntry(tab: .home, title: "Active widget", keywords: ["home", "widget", "switch", "calendar", "activity monitor", "agent"], highlightID: SettingsTab.home.highlightID(for: "Active widget")),
         SettingsSearchEntry(tab: .home, title: "Show beside media player", keywords: ["home", "beside", "player", "layout"], highlightID: SettingsTab.home.highlightID(for: "Show beside media player")),
         SettingsSearchEntry(tab: .home, title: "CPU", keywords: ["activity monitor", "cpu", "processor"], highlightID: SettingsTab.home.highlightID(for: "CPU")),
         SettingsSearchEntry(tab: .home, title: "Memory", keywords: ["activity monitor", "memory", "ram"], highlightID: SettingsTab.home.highlightID(for: "Memory")),
         SettingsSearchEntry(tab: .home, title: "Network", keywords: ["activity monitor", "network", "traffic"], highlightID: SettingsTab.home.highlightID(for: "Network")),
         SettingsSearchEntry(tab: .home, title: "Disk", keywords: ["activity monitor", "disk", "storage"], highlightID: SettingsTab.home.highlightID(for: "Disk")),
+        SettingsSearchEntry(tab: .home, title: "GPU", keywords: ["activity monitor", "gpu", "graphics", "vram"], highlightID: SettingsTab.home.highlightID(for: "GPU")),
+        SettingsSearchEntry(tab: .home, title: "Fan", keywords: ["activity monitor", "fan", "rpm", "cooling"], highlightID: SettingsTab.home.highlightID(for: "Fan")),
+        SettingsSearchEntry(tab: .home, title: "Temperature", keywords: ["activity monitor", "temperature", "sensor", "cpu", "gpu"], highlightID: SettingsTab.home.highlightID(for: "Temperature")),
+        SettingsSearchEntry(tab: .home, title: "Fan unit", keywords: ["activity monitor", "fan", "rpm", "percent"], highlightID: SettingsTab.home.highlightID(for: "Fan unit")),
+        SettingsSearchEntry(tab: .home, title: "Temperature unit", keywords: ["activity monitor", "celsius", "fahrenheit"], highlightID: SettingsTab.home.highlightID(for: "Temperature unit")),
+        SettingsSearchEntry(tab: .home, title: "Show history graphs", keywords: ["activity monitor", "history", "graph", "sparkline"], highlightID: SettingsTab.home.highlightID(for: "Show history graphs")),
+        SettingsSearchEntry(tab: .home, title: "History window", keywords: ["activity monitor", "history", "window", "30s", "60s", "5 min"], highlightID: SettingsTab.home.highlightID(for: "History window")),
         SettingsSearchEntry(tab: .home, title: "Refresh interval", keywords: ["activity monitor", "refresh", "interval", "sample"], highlightID: SettingsTab.home.highlightID(for: "Refresh interval")),
+
+        // Agents
+        SettingsSearchEntry(tab: .agents, title: "Enable local agent monitoring", keywords: ["agent", "codex", "opencode", "claude", "monitor"], highlightID: SettingsTab.agents.highlightID(for: "Enable local agent monitoring")),
+        SettingsSearchEntry(tab: .agents, title: "Show pet in closed notch", keywords: ["agent", "pet", "notch", "closed"], highlightID: SettingsTab.agents.highlightID(for: "Show pet in closed notch")),
+        SettingsSearchEntry(tab: .agents, title: "Multiple active agents", keywords: ["agent", "rotate", "priority", "multiple"], highlightID: SettingsTab.agents.highlightID(for: "Multiple active agents")),
+        SettingsSearchEntry(tab: .agents, title: "Codex Pet", keywords: ["codex", "pet", "selected", "avatar", "spritesheet"], highlightID: SettingsTab.agents.highlightID(for: "Codex Pet")),
+        SettingsSearchEntry(tab: .agents, title: "Installed Pets", keywords: ["pet", "installed", "codex", "pets"], highlightID: SettingsTab.agents.highlightID(for: "Installed Pets")),
+        SettingsSearchEntry(tab: .agents, title: "Browse codex-pets.net", keywords: ["pet", "market", "codex-pets", "install", "download"], highlightID: SettingsTab.agents.highlightID(for: "Browse codex-pets.net")),
 
         // Live Activities
         SettingsSearchEntry(tab: .liveActivities, title: "Enable screen recording detection", keywords: ["screen recording", "indicator"], highlightID: SettingsTab.liveActivities.highlightID(for: "Enable Screen Recording Detection")),
@@ -711,6 +731,7 @@ struct SettingsView: View {
             .shortcuts,
             // Productivity
             .calendar,
+            .agents,
             // Utilities (experimental panes last)
             .downloads,
             .about
@@ -927,6 +948,10 @@ struct SettingsView: View {
         case .calendar:
             SettingsForm(tab: .calendar) {
                 CalendarSettings()
+            }
+        case .agents:
+            SettingsForm(tab: .agents) {
+                AgentSettings()
             }
         case .hudAndOSD:
             SettingsForm(tab: .hudAndOSD) {

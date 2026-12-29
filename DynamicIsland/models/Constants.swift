@@ -194,6 +194,7 @@ enum TabBarPosition: String, CaseIterable, Codable, Defaults.Serializable {
 enum HomeWidget: String, CaseIterable, Codable, Defaults.Serializable, Identifiable {
     case calendar
     case activityMonitor
+    case agentActivity
 
     var id: String { rawValue }
 
@@ -201,6 +202,7 @@ enum HomeWidget: String, CaseIterable, Codable, Defaults.Serializable, Identifia
         switch self {
         case .calendar: return String(localized: "Calendar")
         case .activityMonitor: return String(localized: "Activity Monitor")
+        case .agentActivity: return String(localized: "Agent Activity")
         }
     }
 
@@ -208,6 +210,44 @@ enum HomeWidget: String, CaseIterable, Codable, Defaults.Serializable, Identifia
         switch self {
         case .calendar: return "calendar"
         case .activityMonitor: return "waveform.path.ecg"
+        case .agentActivity: return "pawprint.fill"
+        }
+    }
+}
+
+/// 活动监视器的温度单位；采样值始终以摄氏度保存。
+enum ActivityTemperatureUnit: String, CaseIterable, Codable, Defaults.Serializable, Identifiable {
+    case celsius
+    case fahrenheit
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .celsius: return "°C"
+        case .fahrenheit: return "°F"
+        }
+    }
+
+    func convert(celsius: Double) -> Double {
+        switch self {
+        case .celsius: return celsius
+        case .fahrenheit: return celsius * 9 / 5 + 32
+        }
+    }
+}
+
+/// 活动监视器的风扇单位。
+enum ActivityFanUnit: String, CaseIterable, Codable, Defaults.Serializable, Identifiable {
+    case rpm
+    case percent
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .rpm: return "RPM"
+        case .percent: return String(localized: "Percent")
         }
     }
 }
@@ -800,8 +840,31 @@ extension Defaults.Keys {
     static let showActivityMonitorMemory = Key<Bool>("showActivityMonitorMemory", default: true)
     static let showActivityMonitorNetwork = Key<Bool>("showActivityMonitorNetwork", default: true)
     static let showActivityMonitorDisk = Key<Bool>("showActivityMonitorDisk", default: true)
+    static let showActivityMonitorGPU = Key<Bool>("showActivityMonitorGPU", default: true)
+    static let showActivityMonitorFan = Key<Bool>("showActivityMonitorFan", default: true)
+    static let showActivityMonitorTemperature = Key<Bool>("showActivityMonitorTemperature", default: true)
+    static let activityMonitorTemperatureUnit = Key<ActivityTemperatureUnit>(
+        "activityMonitorTemperatureUnit",
+        default: .celsius
+    )
+    static let activityMonitorFanUnit = Key<ActivityFanUnit>(
+        "activityMonitorFanUnit",
+        default: .rpm
+    )
+    static let showActivityMonitorHistory = Key<Bool>("showActivityMonitorHistory", default: true)
+    static let activityMonitorHistoryWindow = Key<Double>(
+        "activityMonitorHistoryWindow",
+        default: 60
+    )
     /// 活动监视器采样间隔（秒）；仅在实际显示时生效。
     static let activityMonitorRefreshInterval = Key<Double>("activityMonitorRefreshInterval", default: 1.0)
+    /// 首页是否显示本地 Agent 任务活动。
+    static let showAgentActivity = Key<Bool>("showAgentActivity", default: true)
+    static let enableAgentTaskMonitor = Key<Bool>("enableAgentTaskMonitor", default: true)
+    static let showAgentPetInClosedNotch = Key<Bool>("showAgentPetInClosedNotch", default: true)
+    static let disabledAgentKinds = Key<[String]>("disabledAgentKinds", default: [])
+    static let agentDisplayMode = Key<AgentDisplayMode>("agentDisplayMode", default: .priority)
+    static let agentPetAssignments = Key<[String: String]>("agentPetAssignments", default: [:])
     static let calendarViewMode = Key<CalendarViewMode>("calendarViewMode", default: .week)
     static let showCalendarDatePicker = Key<Bool>("showCalendarDatePicker", default: true)
     static let showLunarCalendar = Key<Bool>(

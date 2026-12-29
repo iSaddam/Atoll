@@ -1,0 +1,317 @@
+/*
+ * Atoll (DynamicIsland)
+ * Copyright (C) 2024-2026 Atoll Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import Defaults
+import Foundation
+
+/// 本地可检测的 Agent 类型。
+enum AgentKind: String, CaseIterable, Codable, Identifiable, Hashable, Defaults.Serializable {
+    case codex
+    case opencode
+    case claude
+    case other
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .codex: return "Codex"
+        case .opencode: return "OpenCode"
+        case .claude: return "Claude Code"
+        case .other: return String(localized: "Other Agent")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .codex: return "chevron.left.forwardslash.chevron.right"
+        case .opencode: return "shippingbox.fill"
+        case .claude: return "sparkles"
+        case .other: return "cpu"
+        }
+    }
+
+    /// 默认跟随 Codex 当前选中的宠物，不再生成内置占位形象。
+    var defaultPetID: String {
+        AgentPetSelection.followCodex
+    }
+
+    var priority: Int {
+        switch self {
+        case .codex: return 0
+        case .opencode: return 1
+        case .claude: return 2
+        case .other: return 3
+        }
+    }
+}
+
+/// 多个 Agent 同时活跃时的展示策略。
+enum AgentDisplayMode: String, CaseIterable, Codable, Identifiable, Defaults.Serializable {
+    case priority
+    case rotate
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .priority: return String(localized: "Priority order")
+        case .rotate: return String(localized: "Rotate automatically")
+        }
+    }
+}
+
+/// Agent 任务状态；idle 不在灵动岛中展示。
+enum AgentTaskState: String, Equatable {
+    case idle
+    case working
+    case thinking
+    case done
+
+    var title: String {
+        switch self {
+        case .idle: return String(localized: "Idle")
+        case .working: return String(localized: "Running")
+        case .thinking: return String(localized: "Thinking")
+        case .done: return String(localized: "Completed")
+        }
+    }
+
+    var petState: AgentPetState {
+        switch self {
+        case .idle: return .idle
+        case .working: return .work
+        case .thinking: return .think
+        case .done: return .done
+        }
+    }
+
+    var isActive: Bool {
+        self == .working || self == .thinking
+    }
+}
+
+/// Codex 精灵图使用的宠物动作状态。
+enum AgentPetState: String, CaseIterable, Codable, Hashable {
+    case idle
+    case work
+    case think
+    case done
+}
+
+/// 一次本地 Agent 探测结果发布给界面的快照。
+struct AgentTaskSnapshot: Identifiable, Equatable {
+    let kind: AgentKind
+    var name: String
+    var state: AgentTaskState
+    var title: String?
+    var processCount: Int
+    var cpuUsage: Double
+    var lastActivity: Date?
+    var activeSince: Date?
+
+    var id: String { kind.rawValue }
+
+    var displayTitle: String {
+        let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? String(localized: "Local task") : trimmed
+    }
+
+    var hasVisibleTask: Bool {
+        state.isActive || state == .done
+    }
+
+    func elapsed(at date: Date = Date()) -> TimeInterval {
+        guard let activeSince else { return 0 }
+        return max(0, date.timeIntervalSince(activeSince))
+    }
+}
+
+/// 宠物选择哨兵值；保留 `codex-builtin` 以兼容已有设置。
+enum AgentPetSelection {
+    static let followCodex = "codex-builtin"
+}
+
+/// Codex 官方内置宠物；精灵图按需从 Codex 静态资源下载并缓存。
+struct CodexBuiltInPet: Identifiable, Hashable {
+    let id: String
+    let displayName: String
+    let summary: String
+    let spritesheetName: String
+
+    var remoteSpritesheetURL: URL? {
+        URL(string: "https://persistent.oaistatic.com/codex/pets/v1/\(spritesheetName)")
+    }
+
+    static let all: [CodexBuiltInPet] = [
+        CodexBuiltInPet(
+            id: "codex",
+            displayName: "Codex",
+            summary: "The original Codex companion",
+            spritesheetName: "codex-spritesheet-v4.webp"
+        ),
+        CodexBuiltInPet(
+            id: "dewey",
+            displayName: "Dewey",
+            summary: "A tidy duck for calm workspace days",
+            spritesheetName: "dewey-spritesheet-v4.webp"
+        ),
+        CodexBuiltInPet(
+            id: "fireball",
+            displayName: "Fireball",
+            summary: "Hot path energy for fast iteration",
+            spritesheetName: "fireball-spritesheet-v4.webp"
+        ),
+        CodexBuiltInPet(
+            id: "rocky",
+            displayName: "Rocky",
+            summary: "A steady rock when the diff gets large",
+            spritesheetName: "rocky-spritesheet-v4.webp"
+        ),
+        CodexBuiltInPet(
+            id: "seedy",
+            displayName: "Seedy",
+            summary: "Small green shoots for new ideas",
+            spritesheetName: "seedy-spritesheet-v4.webp"
+        ),
+        CodexBuiltInPet(
+            id: "stacky",
+            displayName: "Stacky",
+            summary: "A balanced stack for deep work",
+            spritesheetName: "stacky-spritesheet-v4.webp"
+        ),
+        CodexBuiltInPet(
+            id: "bsod",
+            displayName: "BSOD",
+            summary: "A tiny blue-screen gremlin",
+            spritesheetName: "bsod-spritesheet-v4.webp"
+        ),
+        CodexBuiltInPet(
+            id: "null-signal",
+            displayName: "Null Signal",
+            summary: "Quiet signal from the void",
+            spritesheetName: "null-signal-spritesheet-v4.webp"
+        )
+    ]
+
+    static func pet(for id: String) -> CodexBuiltInPet? {
+        all.first { $0.id == id }
+    }
+}
+
+/// codex-pets.net 市场排序方式。
+enum CodexMarketSort: String, CaseIterable, Identifiable {
+    case newest
+    case popular
+
+    var id: String { rawValue }
+
+    var apiValue: String {
+        switch self {
+        case .newest: return "new"
+        case .popular: return "popular"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .newest: return String(localized: "Newest")
+        case .popular: return String(localized: "Popular")
+        }
+    }
+}
+
+/// codex-pets.net 返回的可安装宠物条目。
+struct CodexMarketPet: Identifiable, Equatable, Hashable, Decodable {
+    let id: String
+    let displayName: String
+    let summary: String
+    let ownerName: String
+    let tags: [String]
+    let previewPath: String?
+    let downloadPath: String
+    let downloadCount: Int
+
+    private static let siteBaseURL = URL(string: "https://codex-pets.net")!
+
+    var previewURL: URL? {
+        Self.resolvedURL(previewPath)
+    }
+
+    var downloadURL: URL? {
+        Self.resolvedURL(downloadPath)
+    }
+
+    private static func resolvedURL(_ path: String?) -> URL? {
+        guard let path, !path.isEmpty else { return nil }
+        if let url = URL(string: path), url.scheme != nil {
+            return url
+        }
+        return URL(string: path, relativeTo: siteBaseURL)?.absoluteURL
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case displayName
+        case description
+        case ownerName
+        case ownerHandle
+        case tags
+        case previewUrl
+        case posterUrl
+        case spritesheetUrl
+        case downloadUrl
+        case downloadCount
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        displayName = try container.decodeIfPresent(String.self, forKey: .displayName) ?? id
+        summary = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
+        ownerName = try container.decodeIfPresent(String.self, forKey: .ownerName)
+            ?? container.decodeIfPresent(String.self, forKey: .ownerHandle)
+            ?? ""
+        tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
+        previewPath = try container.decodeIfPresent(String.self, forKey: .previewUrl)
+            ?? container.decodeIfPresent(String.self, forKey: .posterUrl)
+            ?? container.decodeIfPresent(String.self, forKey: .spritesheetUrl)
+        downloadPath = try container.decodeIfPresent(String.self, forKey: .downloadUrl) ?? ""
+        downloadCount = try container.decodeIfPresent(Int.self, forKey: .downloadCount) ?? 0
+    }
+
+    init(
+        id: String,
+        displayName: String,
+        summary: String,
+        ownerName: String,
+        tags: [String],
+        previewPath: String?,
+        downloadPath: String,
+        downloadCount: Int
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.summary = summary
+        self.ownerName = ownerName
+        self.tags = tags
+        self.previewPath = previewPath
+        self.downloadPath = downloadPath
+        self.downloadCount = downloadCount
+    }
+}

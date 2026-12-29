@@ -43,17 +43,24 @@ struct ActivitySnapshot: Equatable {
     var memoryTotalBytes: UInt64 = ProcessInfo.processInfo.physicalMemory
     var memorySwapBytes: UInt64 = 0
     var memoryPressure: ActivityMemoryPressure = .normal
-    var loadAverage: Double = 0
     var networkDownload: Double = 0
     var networkUpload: Double = 0
     var diskRead: Double = 0
     var diskWrite: Double = 0
+    var gpuUsage: Double = 0
+    var gpuMemoryUsedBytes: UInt64 = 0
+    var cpuTemperatureCelsius: Double?
+    var gpuTemperatureCelsius: Double?
+    var fanRPM: Double?
+    var fanPercent: Double?
     var cpuHistory: [Double]
     var memoryHistory: [Double]
     var networkDownloadHistory: [Double]
     var networkUploadHistory: [Double]
     var diskReadHistory: [Double]
     var diskWriteHistory: [Double]
+    var gpuHistory: [Double]
+    var fanHistory: [Double]
 
     init(historyLength: Int) {
         let zeros = Array(repeating: 0.0, count: historyLength)
@@ -63,7 +70,20 @@ struct ActivitySnapshot: Equatable {
         networkUploadHistory = zeros
         diskReadHistory = zeros
         diskWriteHistory = zeros
+        gpuHistory = zeros
+        fanHistory = zeros
     }
+}
+
+/// 当前机型可读取的传感器能力；nil 表示尚未探测，界面先按可用处理再按结果隐藏。
+struct ActivitySensorCapabilities: Equatable {
+    var gpuAvailable: Bool?
+    var fanAvailable: Bool?
+    var temperatureAvailable: Bool?
+
+    var supportsGPU: Bool { gpuAvailable != false }
+    var supportsFan: Bool { fanAvailable != false }
+    var supportsTemperature: Bool { temperatureAvailable != false }
 }
 
 /// 进程列表中的一行。
@@ -84,9 +104,10 @@ struct ActivityProcess: Identifiable, Equatable, Sendable {
 final class ActivityMonitorManager: ObservableObject {
     static let shared = ActivityMonitorManager()
 
-    static let historyLimit = 60
+    static let historyLimit = 300
 
     @Published private(set) var snapshot = ActivitySnapshot(historyLength: historyLimit)
+    @Published private(set) var capabilities = ActivitySensorCapabilities()
     @Published private(set) var topCPUProcesses: [ActivityProcess] = []
     @Published private(set) var topMemoryProcesses: [ActivityProcess] = []
     @Published private(set) var isSampling = false
@@ -102,6 +123,13 @@ final class ActivityMonitorManager: ObservableObject {
 
     /// `mach_host_self()` 每次调用都会新增一个 send right，长期运行必须在单例里缓存。
     private let hostPort: mach_port_t = mach_host_self()
+    private let sensorQueue = DispatchQueue(label: "com.ebullioscopic.Atoll.activity-sensors", qos: .utility)
+    private let smcReader = SMCSensorReader()
+    private var latestSMC = SMCReading()
+    private var capabilityProbeInFlight = false
+    private var hasCompletedCapabilityProbe = false
+    private var smcReadInFlight = false
+    private var historyCapacity = 60
 
     private var previousCPULoad: host_cpu_load_info?
     private var previousNetwork: (bytesIn: UInt64, bytesOut: UInt64)?
@@ -119,6 +147,30 @@ final class ActivityMonitorManager: ObservableObject {
             }
             .store(in: &cancellables)
 
+        Publishers.MergeMany(
+            Defaults.publisher(.showActivityMonitorHistory).map { _ in () }.eraseToAnyPublisher(),
+            Defaults.publisher(.activityMonitorHistoryWindow).map { _ in () }.eraseToAnyPublisher(),
+            Defaults.publisher(.activityMonitorRefreshInterval).map { _ in () }.eraseToAnyPublisher()
+        )
+        .sink { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.syncHistoryCapacity(force: true)
+            }
+        }
+        .store(in: &cancellables)
+
+        Defaults.publisher(.activityMonitorFanUnit)
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    var next = self.snapshot
+                    next.fanHistory = Array(repeating: 0, count: self.historyCapacity)
+                    self.snapshot = next
+                }
+            }
+            .store(in: &cancellables)
+
         // 首页不再显示活动监视器时兜底停机，避免视图销毁异常时采样定时器残留。
         Publishers.MergeMany(
             Defaults.publisher(.showCalendar).map { _ in () }.eraseToAnyPublisher(),
@@ -132,6 +184,8 @@ final class ActivityMonitorManager: ObservableObject {
             }
         }
             .store(in: &cancellables)
+
+        syncHistoryCapacity(force: true)
     }
 
     // MARK: - 生命周期
@@ -141,6 +195,8 @@ final class ActivityMonitorManager: ObservableObject {
         guard !isSampling else { return }
         isSampling = true
         resetBaselines()
+        refreshSensorCapabilities()
+        syncHistoryCapacity(force: false)
         // 先采一次瞬时值（内存、总容量），让首屏立即有内容；CPU/网络/磁盘的
         // 差值需要基线，等 0.4 秒后的第一次采样再显示。
         sample(isInitial: true)
@@ -172,6 +228,32 @@ final class ActivityMonitorManager: ObservableObject {
         resetBaselines()
     }
 
+    /// 只探测一次当前 Mac 是否提供 GPU、风扇和温度传感器，供设置页隐藏无效配置。
+    func refreshSensorCapabilities() {
+        guard !capabilityProbeInFlight, !hasCompletedCapabilityProbe else { return }
+        capabilityProbeInFlight = true
+
+        let smcReader = self.smcReader
+        sensorQueue.async { [weak self] in
+            let reading = smcReader.prepareAndRead()
+            let gpu = ActivityGPUSampler.sample()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.capabilityProbeInFlight = false
+                self.hasCompletedCapabilityProbe = true
+                self.capabilities = ActivitySensorCapabilities(
+                    gpuAvailable: gpu != nil,
+                    fanAvailable: reading.fanAvailable,
+                    temperatureAvailable: reading.temperatureAvailable
+                )
+                self.latestSMC = reading
+                if self.isSampling {
+                    self.applySensorReadingToSnapshot(reading)
+                }
+            }
+        }
+    }
+
     private func scheduleRepeatingTimer() {
         guard isSampling else { return }
         sampleTimer?.invalidate()
@@ -196,6 +278,8 @@ final class ActivityMonitorManager: ObservableObject {
         previousNetworkDate = nil
         previousDisk = nil
         previousDiskDate = nil
+        latestSMC = SMCReading()
+        smcReadInFlight = false
     }
 
     // MARK: - 采样
@@ -217,8 +301,6 @@ final class ActivityMonitorManager: ObservableObject {
             next.memorySwapBytes = memory.swap
             next.memoryPressure = memory.pressure
         }
-
-        next.loadAverage = sampleLoadAverage()
 
         if Defaults[.showActivityMonitorNetwork], let network = snapshotNetwork() {
             if let previous = previousNetwork, let previousDate = previousNetworkDate {
@@ -244,25 +326,115 @@ final class ActivityMonitorManager: ObservableObject {
             previousDiskDate = now
         }
 
-        if isInitial {
-            appendHistory(&next.memoryHistory, next.memoryUsage)
+        if Defaults[.showActivityMonitorGPU] {
+            if let gpu = ActivityGPUSampler.sample() {
+                next.gpuUsage = min(max(gpu.usage, 0), 100)
+                next.gpuMemoryUsedBytes = gpu.memoryBytes
+            }
+        }
+
+        let needsSMC = Defaults[.showActivityMonitorFan]
+            || (Defaults[.showActivityMonitorTemperature]
+                && (Defaults[.showActivityMonitorGPU] || Defaults[.showActivityMonitorFan]))
+        if needsSMC {
+            applySMCReading(latestSMC, to: &next)
+            scheduleSMCReadIfNeeded()
         } else {
-            appendHistory(&next.cpuHistory, next.cpuUsage)
-            appendHistory(&next.memoryHistory, next.memoryUsage)
-            appendHistory(&next.networkDownloadHistory, next.networkDownload)
-            appendHistory(&next.networkUploadHistory, next.networkUpload)
-            appendHistory(&next.diskReadHistory, next.diskRead)
-            appendHistory(&next.diskWriteHistory, next.diskWrite)
+            next.cpuTemperatureCelsius = nil
+            next.gpuTemperatureCelsius = nil
+            next.fanRPM = nil
+            next.fanPercent = nil
+        }
+
+        let historyLimit = historyCapacity
+        if isInitial {
+            appendHistory(&next.memoryHistory, next.memoryUsage, limit: historyLimit)
+        } else {
+            appendHistory(&next.cpuHistory, next.cpuUsage, limit: historyLimit)
+            appendHistory(&next.memoryHistory, next.memoryUsage, limit: historyLimit)
+            appendHistory(&next.networkDownloadHistory, next.networkDownload, limit: historyLimit)
+            appendHistory(&next.networkUploadHistory, next.networkUpload, limit: historyLimit)
+            appendHistory(&next.diskReadHistory, next.diskRead, limit: historyLimit)
+            appendHistory(&next.diskWriteHistory, next.diskWrite, limit: historyLimit)
+            appendHistory(&next.gpuHistory, next.gpuUsage, limit: historyLimit)
+            let fanValue = Defaults[.activityMonitorFanUnit] == .percent
+                ? (next.fanPercent ?? 0)
+                : (next.fanRPM ?? 0)
+            appendHistory(&next.fanHistory, fanValue, limit: historyLimit)
         }
 
         snapshot = next
     }
 
-    private func appendHistory(_ history: inout [Double], _ value: Double) {
-        if history.count >= Self.historyLimit {
-            history.removeFirst(history.count - Self.historyLimit + 1)
+    private func appendHistory(_ history: inout [Double], _ value: Double, limit: Int) {
+        if history.count >= limit {
+            history.removeFirst(history.count - limit + 1)
         }
         history.append(value)
+    }
+
+    private func resolvedHistoryCapacity() -> Int {
+        let interval = max(resolvedInterval(), 0.5)
+        let window = max(Defaults[.activityMonitorHistoryWindow], 5)
+        return min(Self.historyLimit, max(2, Int((window / interval).rounded())))
+    }
+
+    private func syncHistoryCapacity(force: Bool) {
+        let capacity = resolvedHistoryCapacity()
+        guard force || capacity != historyCapacity else { return }
+        historyCapacity = capacity
+
+        var next = snapshot
+        next.cpuHistory = Array(next.cpuHistory.suffix(capacity))
+        next.memoryHistory = Array(next.memoryHistory.suffix(capacity))
+        next.networkDownloadHistory = Array(next.networkDownloadHistory.suffix(capacity))
+        next.networkUploadHistory = Array(next.networkUploadHistory.suffix(capacity))
+        next.diskReadHistory = Array(next.diskReadHistory.suffix(capacity))
+        next.diskWriteHistory = Array(next.diskWriteHistory.suffix(capacity))
+        next.gpuHistory = Array(next.gpuHistory.suffix(capacity))
+        next.fanHistory = Array(next.fanHistory.suffix(capacity))
+        snapshot = next
+    }
+
+    private func applySMCReading(_ reading: SMCReading, to snapshot: inout ActivitySnapshot) {
+        guard reading.temperatureAvailable || reading.fanAvailable else { return }
+        if Defaults[.showActivityMonitorTemperature], reading.temperatureAvailable {
+            snapshot.cpuTemperatureCelsius = reading.cpuTemperature
+            snapshot.gpuTemperatureCelsius = reading.gpuTemperature
+        }
+        if Defaults[.showActivityMonitorFan], reading.fanAvailable {
+            snapshot.fanRPM = reading.fanRPM
+            snapshot.fanPercent = reading.fanPercent
+        }
+    }
+
+    private func applySensorReadingToSnapshot(_ reading: SMCReading) {
+        var next = snapshot
+        applySMCReading(reading, to: &next)
+        snapshot = next
+    }
+
+    private func scheduleSMCReadIfNeeded() {
+        guard !smcReadInFlight else { return }
+        smcReadInFlight = true
+        let smcReader = self.smcReader
+        sensorQueue.async { [weak self] in
+            let reading = smcReader.read()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.smcReadInFlight = false
+                self.latestSMC = reading
+                if reading.temperatureAvailable {
+                    self.capabilities.temperatureAvailable = true
+                }
+                if reading.fanAvailable {
+                    self.capabilities.fanAvailable = true
+                }
+                if self.isSampling {
+                    self.applySensorReadingToSnapshot(reading)
+                }
+            }
+        }
     }
 
     private func sampleCPU() -> (usage: Double, user: Double, system: Double)? {
@@ -343,15 +515,6 @@ final class ActivityMonitorManager: ObservableObject {
             UInt64(swapUsage.xsu_used),
             pressure
         )
-    }
-
-    private func sampleLoadAverage() -> Double {
-        var loads = [Double](repeating: 0, count: 3)
-        let count = loads.withUnsafeMutableBufferPointer { buffer -> Int32 in
-            guard let baseAddress = buffer.baseAddress else { return 0 }
-            return getloadavg(baseAddress, 3)
-        }
-        return count > 0 ? loads[0] : 0
     }
 
     private func snapshotNetwork() -> (bytesIn: UInt64, bytesOut: UInt64)? {
@@ -543,5 +706,362 @@ enum ActivityMonitorFormat {
             return String(format: "%.1fG", gb)
         }
         return String(format: "%.0fM", Double(value) / 1_048_576)
+    }
+
+    static func temperature(_ celsius: Double, unit: ActivityTemperatureUnit) -> String {
+        let value = unit.convert(celsius: celsius)
+        return String(format: "%.0f%@", value, unit.title)
+    }
+
+    static func fan(_ rpm: Double) -> String {
+        String(format: "%.0f RPM", max(0, rpm))
+    }
+}
+
+// MARK: - GPU 与 AppleSMC 传感器
+
+private struct ActivityGPUReading {
+    let usage: Double
+    let memoryBytes: UInt64
+}
+
+private enum ActivityGPUSampler {
+    static func sample() -> ActivityGPUReading? {
+        var iterator: io_iterator_t = 0
+        let matching = IOServiceMatching("IOAccelerator")
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else {
+            return nil
+        }
+        defer { IOObjectRelease(iterator) }
+
+        var bestUsage: Double?
+        var memoryBytes: UInt64 = 0
+        var service = IOIteratorNext(iterator)
+        while service != 0 {
+            defer {
+                IOObjectRelease(service)
+                service = IOIteratorNext(iterator)
+            }
+
+            var propertiesRef: Unmanaged<CFMutableDictionary>?
+            guard IORegistryEntryCreateCFProperties(
+                service,
+                &propertiesRef,
+                kCFAllocatorDefault,
+                0
+            ) == KERN_SUCCESS,
+                let properties = propertiesRef?.takeRetainedValue() as? [String: Any],
+                let statistics = properties["PerformanceStatistics"] as? [String: Any]
+            else { continue }
+
+            let utilization = ["Device Utilization %", "Renderer Utilization %", "Tiler Utilization %"]
+                .compactMap { (statistics[$0] as? NSNumber)?.doubleValue }
+                .max()
+            if let utilization {
+                bestUsage = max(bestUsage ?? 0, utilization)
+            }
+            if let memory = (statistics["In use system memory"] as? NSNumber)?.uint64Value {
+                memoryBytes = max(memoryBytes, memory)
+            }
+        }
+
+        guard let bestUsage else { return nil }
+        return ActivityGPUReading(
+            usage: min(max(bestUsage, 0), 100),
+            memoryBytes: memoryBytes
+        )
+    }
+}
+
+private struct SMCReading {
+    var cpuTemperature: Double?
+    var gpuTemperature: Double?
+    var fanRPM: Double?
+    var fanPercent: Double?
+    var fanAvailable = false
+    var temperatureAvailable = false
+}
+
+private struct SMCKeyDescriptor {
+    let key: UInt32
+    let size: UInt32
+    let type: UInt32
+    let attributes: UInt8
+    let typeString: String
+}
+
+/// 读取 AppleSMC 的温度与风扇。仅在活动监视器需要对应指标时调用，
+/// 所有 IOKit 调用都在专用串行队列中执行，避免阻塞主线程。
+private final class SMCSensorReader: @unchecked Sendable {
+    private var connection: io_connect_t = 0
+    private var prepared = false
+    private var cpuTemperatureKeys: [SMCKeyDescriptor] = []
+    private var gpuTemperatureKeys: [SMCKeyDescriptor] = []
+    private var fanCurrentKey: SMCKeyDescriptor?
+    private var fanMaximumKey: SMCKeyDescriptor?
+    private var hasFan = false
+
+    deinit {
+        if connection != 0 {
+            IOServiceClose(connection)
+        }
+    }
+
+    func prepareAndRead() -> SMCReading {
+        ensureConnection()
+        guard connection != 0 else { return SMCReading() }
+        if !prepared {
+            prepareLocked()
+        }
+        return readLocked()
+    }
+
+    func read() -> SMCReading {
+        ensureConnection()
+        guard connection != 0 else { return SMCReading() }
+        if !prepared {
+            prepareLocked()
+        }
+        return readLocked()
+    }
+
+    private func ensureConnection() {
+        guard connection == 0 else { return }
+        guard let matching = IOServiceMatching("AppleSMC") else { return }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        guard service != 0 else { return }
+        defer { IOObjectRelease(service) }
+
+        var conn: io_connect_t = 0
+        let result = IOServiceOpen(service, mach_task_self_, 0, &conn)
+        if result == KERN_SUCCESS {
+            connection = conn
+        }
+    }
+
+    private func prepareLocked() {
+        prepared = true
+        guard let rawKeyCount = readNumericKey(Self.keyValue("#KEY")),
+              rawKeyCount > 0 else { return }
+        let keyCount = min(Int(rawKeyCount), 4_000)
+        let fanKeys: Set<UInt32> = [
+            Self.keyValue("FNum"),
+            Self.keyValue("F0Ac"),
+            Self.keyValue("F0Mx"),
+            Self.keyValue("F0Mn")
+        ]
+
+        var cpuCandidates: [SMCKeyDescriptor] = []
+        var gpuCandidates: [SMCKeyDescriptor] = []
+        var descriptorsByKey: [UInt32: SMCKeyDescriptor] = [:]
+
+        for index in 0..<keyCount {
+            guard let key = readKey(at: index) else { continue }
+            let name = Self.keyString(key)
+            let isCPU = name.hasPrefix("Tp") || name.hasPrefix("Tc")
+            let isGPU = name.hasPrefix("Tg") || name.hasPrefix("TG")
+            let isFanKey = fanKeys.contains(key)
+            guard isCPU || isGPU || isFanKey else { continue }
+            guard let descriptor = descriptor(for: key) else { continue }
+            descriptorsByKey[key] = descriptor
+            if isCPU {
+                cpuCandidates.append(descriptor)
+            } else if isGPU {
+                gpuCandidates.append(descriptor)
+            }
+        }
+
+        let sortedCPU = cpuCandidates.sorted { Self.keyString($0.key) < Self.keyString($1.key) }
+        let sortedGPU = gpuCandidates.sorted { Self.keyString($0.key) < Self.keyString($1.key) }
+        let performanceCPU = sortedCPU.filter { Self.keyString($0.key).hasPrefix("Tp") }
+        let coreCPU = sortedCPU.filter { Self.keyString($0.key).hasPrefix("Tc") }
+        cpuTemperatureKeys = Array((performanceCPU.isEmpty ? coreCPU : performanceCPU).prefix(4))
+        gpuTemperatureKeys = Array(sortedGPU.prefix(4))
+
+        if let fanCountDescriptor = descriptorsByKey[Self.keyValue("FNum")],
+           let fanCount = readNumeric(descriptor: fanCountDescriptor),
+           fanCount >= 1,
+           let current = descriptorsByKey[Self.keyValue("F0Ac")] {
+            hasFan = true
+            fanCurrentKey = current
+            fanMaximumKey = descriptorsByKey[Self.keyValue("F0Mx")]
+        }
+    }
+
+    private func readLocked() -> SMCReading {
+        let cpuTemperature = averageTemperature(for: cpuTemperatureKeys)
+        let gpuTemperature = averageTemperature(for: gpuTemperatureKeys)
+        var fanRPM: Double?
+        var fanPercent: Double?
+
+        if hasFan, let fanCurrentKey, let current = readNumeric(descriptor: fanCurrentKey) {
+            let clampedRPM = min(max(current, 0), 20_000)
+            fanRPM = clampedRPM
+            if let fanMaximumKey,
+               let maximum = readNumeric(descriptor: fanMaximumKey),
+               maximum > 0 {
+                fanPercent = min(max(clampedRPM / maximum * 100, 0), 100)
+            }
+        }
+
+        return SMCReading(
+            cpuTemperature: cpuTemperature,
+            gpuTemperature: gpuTemperature,
+            fanRPM: fanRPM,
+            fanPercent: fanPercent,
+            fanAvailable: hasFan,
+            temperatureAvailable: !cpuTemperatureKeys.isEmpty || !gpuTemperatureKeys.isEmpty
+        )
+    }
+
+    private func averageTemperature(for descriptors: [SMCKeyDescriptor]) -> Double? {
+        var total = 0.0
+        var count = 0
+        for descriptor in descriptors {
+            guard let value = readNumeric(descriptor: descriptor),
+                  value >= 5,
+                  value <= 125 else { continue }
+            total += value
+            count += 1
+        }
+        return count > 0 ? total / Double(count) : nil
+    }
+
+    private func readNumericKey(_ key: UInt32) -> Double? {
+        guard let descriptor = descriptor(for: key) else { return nil }
+        return readNumeric(descriptor: descriptor)
+    }
+
+    private func descriptor(for key: UInt32) -> SMCKeyDescriptor? {
+        var input = [UInt8](repeating: 0, count: 80)
+        input.withUnsafeMutableBytes { raw in
+            raw.storeBytes(of: key, toByteOffset: 0, as: UInt32.self)
+            raw[42] = 9
+        }
+        let (output, result) = callStruct(input)
+        guard result == KERN_SUCCESS, output[40] == 0 else { return nil }
+
+        let size = output.withUnsafeBytes {
+            $0.loadUnaligned(fromByteOffset: 28, as: UInt32.self)
+        }
+        let type = output.withUnsafeBytes {
+            $0.loadUnaligned(fromByteOffset: 32, as: UInt32.self)
+        }
+        let attributes = output[36]
+        guard size > 0, size <= 32, (attributes & 0x80) != 0 else { return nil }
+        return SMCKeyDescriptor(
+            key: key,
+            size: size,
+            type: type,
+            attributes: attributes,
+            typeString: Self.typeString(type)
+        )
+    }
+
+    private func readNumeric(descriptor: SMCKeyDescriptor) -> Double? {
+        guard let bytes = readBytes(descriptor: descriptor) else { return nil }
+        return Self.numericValue(bytes: bytes, type: descriptor.typeString)
+    }
+
+    private func readBytes(descriptor: SMCKeyDescriptor) -> [UInt8]? {
+        var input = [UInt8](repeating: 0, count: 80)
+        input.withUnsafeMutableBytes { raw in
+            raw.storeBytes(of: descriptor.key, toByteOffset: 0, as: UInt32.self)
+            raw[42] = 5
+            raw.storeBytes(of: descriptor.size, toByteOffset: 28, as: UInt32.self)
+            raw.storeBytes(of: descriptor.type, toByteOffset: 32, as: UInt32.self)
+            raw[36] = descriptor.attributes
+        }
+        let (output, result) = callStruct(input)
+        guard result == KERN_SUCCESS, output[40] == 0 else { return nil }
+        let start = 48
+        let end = start + Int(descriptor.size)
+        guard end <= output.count else { return nil }
+        return Array(output[start..<end])
+    }
+
+    private func readKey(at index: Int) -> UInt32? {
+        var input = [UInt8](repeating: 0, count: 80)
+        input.withUnsafeMutableBytes { raw in
+            raw[42] = 8
+            raw.storeBytes(of: UInt32(index), toByteOffset: 44, as: UInt32.self)
+        }
+        let (output, result) = callStruct(input)
+        guard result == KERN_SUCCESS else { return nil }
+        return output.withUnsafeBytes {
+            $0.loadUnaligned(fromByteOffset: 0, as: UInt32.self)
+        }
+    }
+
+    private func callStruct(_ input: [UInt8]) -> ([UInt8], kern_return_t) {
+        var output = [UInt8](repeating: 0, count: 80)
+        var outputSize = output.count
+        let result = input.withUnsafeBytes { inputRaw in
+            output.withUnsafeMutableBytes { outputRaw in
+                IOConnectCallStructMethod(
+                    connection,
+                    2,
+                    inputRaw.baseAddress,
+                    80,
+                    outputRaw.baseAddress,
+                    &outputSize
+                )
+            }
+        }
+        return (output, result)
+    }
+
+    private static func numericValue(bytes: [UInt8], type: String) -> Double? {
+        switch type {
+        case "flt ":
+            guard bytes.count >= 4 else { return nil }
+            return Double(bytes.withUnsafeBytes { $0.loadUnaligned(as: Float.self) })
+        case "sp78":
+            guard bytes.count >= 2 else { return nil }
+            let raw = UInt16(bytes[0]) << 8 | UInt16(bytes[1])
+            return Double(Int16(bitPattern: raw)) / 256
+        case "fpe2":
+            guard bytes.count >= 2 else { return nil }
+            let raw = UInt16(bytes[0]) << 8 | UInt16(bytes[1])
+            return Double(raw) / 4
+        case "ui8 ":
+            guard let first = bytes.first else { return nil }
+            return Double(first)
+        case "ui16":
+            guard bytes.count >= 2 else { return nil }
+            return Double(UInt16(bytes[0]) << 8 | UInt16(bytes[1]))
+        case "ui32":
+            guard bytes.count >= 4 else { return nil }
+            let raw = UInt32(bytes[0]) << 24
+                | UInt32(bytes[1]) << 16
+                | UInt32(bytes[2]) << 8
+                | UInt32(bytes[3])
+            return Double(raw)
+        default:
+            return nil
+        }
+    }
+
+    private static func keyString(_ key: UInt32) -> String {
+        let bytes = [
+            UInt8((key >> 24) & 0xff),
+            UInt8((key >> 16) & 0xff),
+            UInt8((key >> 8) & 0xff),
+            UInt8(key & 0xff)
+        ]
+        return String(bytes: bytes, encoding: .ascii) ?? ""
+    }
+
+    private static func typeString(_ type: UInt32) -> String {
+        keyString(type)
+    }
+
+    private static func keyValue(_ value: String) -> UInt32 {
+        let bytes = Array(value.utf8)
+        guard bytes.count == 4 else { return 0 }
+        return UInt32(bytes[0]) << 24
+            | UInt32(bytes[1]) << 16
+            | UInt32(bytes[2]) << 8
+            | UInt32(bytes[3])
     }
 }

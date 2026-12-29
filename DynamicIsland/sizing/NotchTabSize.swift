@@ -60,6 +60,8 @@ func notchTabContentSize(
                 size.height = max(size.height, Defaults[.calendarViewMode].notchHeight)
             } else if standaloneActivityMonitorActive() {
                 size.height = max(size.height, activityMonitorNotchHeight)
+            } else if standaloneAgentActivityActive() {
+                size.height = max(size.height, agentActivityNotchHeight)
             }
         }
     }

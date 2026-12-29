@@ -42,23 +42,26 @@ enum SideLyricsLayout {
     static let combinedInset: CGFloat = 40
 }
 
-/// 首页是否至少启用了一个组件（日历或活动监视器）。
+/// 首页是否至少启用了一个组件（日历、活动监视器或 Agent 活动）。
 func homeWidgetsEnabled() -> Bool {
-    Defaults[.showCalendar] || Defaults[.showActivityMonitor]
+    Defaults[.showCalendar]
+        || Defaults[.showActivityMonitor]
+        || Defaults[.showAgentActivity]
 }
 
 /// 当前实际显示的首页组件：选中的组件被关闭时自动回退到另一个已启用的组件。
 func resolvedHomeWidget() -> HomeWidget? {
-    let calendarEnabled = Defaults[.showCalendar]
-    let monitorEnabled = Defaults[.showActivityMonitor]
-    switch Defaults[.selectedHomeWidget] {
-    case .calendar:
-        if calendarEnabled { return .calendar }
-        return monitorEnabled ? .activityMonitor : nil
-    case .activityMonitor:
-        if monitorEnabled { return .activityMonitor }
-        return calendarEnabled ? .calendar : nil
+    let enabled = HomeWidget.allCases.filter { widget in
+        switch widget {
+        case .calendar: return Defaults[.showCalendar]
+        case .activityMonitor: return Defaults[.showActivityMonitor]
+        case .agentActivity: return Defaults[.showAgentActivity]
+        }
     }
+
+    let selected = Defaults[.selectedHomeWidget]
+    if enabled.contains(selected) { return selected }
+    return enabled.first
 }
 
 /// Whether the home view puts its selected content (calendar, activity monitor…)
@@ -174,7 +177,8 @@ let tabRailWidth: CGFloat = 42
 /// Whether the open notch draws its tabs as a leading rail. Minimalistic mode
 /// has no tab bar at all, so the rail never shows there.
 func isLeadingTabRailActive() -> Bool {
-    Defaults[.tabBarPosition] == .left && !Defaults[.enableMinimalisticUI]
+    // 首页是唯一固定视图，标签栏不渲染，前导栏也不再占用内容宽度。
+    false
 }
 
 /// Returns the recommended minimum notch width for the given tab count.
@@ -217,6 +221,7 @@ private let minimalisticLyricsExtraHeight: CGFloat = 50
 let calendarFullMonthNotchHeight: CGFloat = 340
 /// 首页活动监视器的完整高度：2×2 指标卡片需要比默认 200pt 更高的画布。
 let activityMonitorNotchHeight: CGFloat = 248
+let agentActivityNotchHeight: CGFloat = 224
 let notchShadowPaddingStandard: CGFloat = 18
 let notchShadowPaddingMinimalistic: CGFloat = 12
 
@@ -282,6 +287,19 @@ func standaloneCalendarActive() -> Bool {
 /// 首页活动监视器是否独占整行并需要更高的刘海。
 func standaloneActivityMonitorActive() -> Bool {
     guard resolvedHomeWidget() == .activityMonitor,
+          !Defaults[.enableMinimalisticUI]
+    else {
+        return false
+    }
+
+    let playerVisible = Defaults[.showStandardMediaControls]
+        && (!Defaults[.autoHideInactiveNotchMediaPlayer] || MusicManager.shared.hasActiveSession)
+    return !playerVisible
+}
+
+/// 首页 Agent 活动是否独占整行并需要更高的刘海。
+func standaloneAgentActivityActive() -> Bool {
+    guard resolvedHomeWidget() == .agentActivity,
           !Defaults[.enableMinimalisticUI]
     else {
         return false

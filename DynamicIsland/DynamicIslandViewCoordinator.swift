@@ -243,6 +243,7 @@ class DynamicIslandViewCoordinator: ObservableObject {
             Defaults.publisher(.showStandardMediaControls).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showCalendar).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showActivityMonitor).map { _ in () }.eraseToAnyPublisher(),
+            Defaults.publisher(.showAgentActivity).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showMirror).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.enableMinimalisticUI).map { _ in () }.eraseToAnyPublisher()
         )

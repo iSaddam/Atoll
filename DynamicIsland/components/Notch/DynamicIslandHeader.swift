@@ -43,7 +43,18 @@ struct DynamicIslandHeader: View {
     @Default(.tabBarPosition) var tabBarPosition
     @Default(.showCalendar) var showCalendar
     @Default(.showActivityMonitor) var showActivityMonitor
+    @Default(.showAgentActivity) var showAgentActivity
     @Default(.selectedHomeWidget) var selectedHomeWidget
+
+    private var enabledHomeWidgets: [HomeWidget] {
+        HomeWidget.allCases.filter { widget in
+            switch widget {
+            case .calendar: return showCalendar
+            case .activityMonitor: return showActivityMonitor
+            case .agentActivity: return showAgentActivity
+            }
+        }
+    }
     
     /// Point size per symbol, so the row reads as one size.
     ///
@@ -77,7 +88,7 @@ struct DynamicIslandHeader: View {
 
     /// 首页同时启用多个组件时，在刘海头部提供切换按钮。
     private func homeWidgetSwitchButton(_ widget: HomeWidget) -> some View {
-        let isActive = selectedHomeWidget == widget
+        let isActive = resolvedHomeWidget() == widget
         return Button(action: {
             withAnimation(.smooth(duration: 0.2)) {
                 Defaults[.selectedHomeWidget] = widget
@@ -129,10 +140,11 @@ struct DynamicIslandHeader: View {
             // of this size.
             HStack(spacing: 8) {
                 if vm.notchState == .open && !enableMinimalisticUI {
-                    // 日历与活动监视器可以同时启用，用这两个按钮切换当前显示的组件。
-                    if showCalendar && showActivityMonitor {
-                        homeWidgetSwitchButton(.calendar)
-                        homeWidgetSwitchButton(.activityMonitor)
+                    // 首页组件可同时启用，用这些按钮切换当前显示的组件。
+                    if enabledHomeWidgets.count > 1 {
+                        ForEach(enabledHomeWidgets) { widget in
+                            homeWidgetSwitchButton(widget)
+                        }
                     }
 
                     if Defaults[.showMirror] {

@@ -280,6 +280,7 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             Defaults.publisher(.enableLyrics, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showCalendar, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showActivityMonitor, options: []).map { _ in () }.eraseToAnyPublisher(),
+            Defaults.publisher(.showAgentActivity, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.selectedHomeWidget, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showCalendarBesideMusicPlayer, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showCalendarDatePicker, options: []).map { _ in () }.eraseToAnyPublisher(),

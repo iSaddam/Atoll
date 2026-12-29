@@ -45,12 +45,42 @@ struct ActivityMonitorHomeView: View {
     @Default(.showActivityMonitorMemory) private var showMemory
     @Default(.showActivityMonitorNetwork) private var showNetwork
     @Default(.showActivityMonitorDisk) private var showDisk
+    @Default(.showActivityMonitorGPU) private var showGPU
+    @Default(.showActivityMonitorFan) private var showFan
+    @Default(.showActivityMonitorTemperature) private var showTemperature
+    @Default(.showActivityMonitorHistory) private var showHistory
+    @Default(.activityMonitorTemperatureUnit) private var temperatureUnit
+    @Default(.activityMonitorFanUnit) private var fanUnit
     @State private var activeProcessSort: ActivityProcessSort?
     @State private var popoverToken = UUID()
     @State private var samplingToken = UUID()
 
+    private var showsGPU: Bool {
+        showGPU && manager.capabilities.supportsGPU
+    }
+
+    private var showsFan: Bool {
+        showFan && manager.capabilities.supportsFan
+    }
+
+    private var visibleMetricCount: Int {
+        [
+            showCPU,
+            showMemory,
+            showNetwork,
+            showDisk,
+            showsGPU,
+            showsFan
+        ].filter { $0 }.count
+    }
+
     private var hasVisibleMetric: Bool {
-        showCPU || showMemory || showNetwork || showDisk
+        visibleMetricCount > 0
+    }
+
+    private var gridColumns: [GridItem] {
+        let count = visibleMetricCount >= 3 ? 3 : max(1, visibleMetricCount)
+        return Array(repeating: GridItem(.flexible(), spacing: 8), count: count)
     }
 
     var body: some View {
@@ -58,16 +88,15 @@ struct ActivityMonitorHomeView: View {
             header
             if hasVisibleMetric {
                 LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: 8),
-                        GridItem(.flexible(), spacing: 8)
-                    ],
+                    columns: gridColumns,
                     spacing: 8
                 ) {
                     if showCPU { cpuCard }
                     if showMemory { memoryCard }
                     if showNetwork { networkCard }
                     if showDisk { diskCard }
+                    if showsGPU { gpuCard }
+                    if showsFan { fanCard }
                 }
             } else {
                 Text("No metrics selected")
@@ -83,6 +112,7 @@ struct ActivityMonitorHomeView: View {
             ActivityProcessPopoverView(initialSort: sort)
         }
         .onAppear {
+            manager.refreshSensorCapabilities()
             manager.startSampling(token: samplingToken)
         }
         .onChange(of: activeProcessSort) { _, newValue in
@@ -106,11 +136,7 @@ struct ActivityMonitorHomeView: View {
             Text("Activity Monitor")
                 .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.82))
-            Spacer(minLength: 4)
-            Text(verbatim: "\(String(localized: "Load")) \(String(format: "%.2f", manager.snapshot.loadAverage))")
-                .font(.system(size: 9, weight: .medium, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.45))
+            Spacer(minLength: 0)
         }
         .frame(height: 14)
     }
@@ -124,6 +150,7 @@ struct ActivityMonitorHomeView: View {
             tint: .blue,
             value: ActivityMonitorFormat.percent(snapshot.cpuUsage),
             subtitle: subtitle,
+            showsGraph: showHistory,
             action: { activeProcessSort = .cpu }
         ) {
             ActivitySparkline(values: snapshot.cpuHistory, color: .blue, upperBound: 100)
@@ -148,6 +175,7 @@ struct ActivityMonitorHomeView: View {
             tint: .green,
             value: ActivityMonitorFormat.percent(snapshot.memoryUsage),
             subtitle: subtitle,
+            showsGraph: showHistory,
             action: { activeProcessSort = .memory }
         ) {
             ActivitySparkline(values: snapshot.memoryHistory, color: .green, upperBound: 100)
@@ -162,7 +190,8 @@ struct ActivityMonitorHomeView: View {
             tint: .orange,
             value: "↓ " + ActivityMonitorFormat.throughput(snapshot.networkDownload),
             subtitle: "↑ " + ActivityMonitorFormat.throughput(snapshot.networkUpload),
-            valueFontSize: 11.5
+            valueFontSize: 11.5,
+            showsGraph: showHistory
         ) {
             ActivityDualSparkline(
                 primary: snapshot.networkDownloadHistory,
@@ -181,13 +210,78 @@ struct ActivityMonitorHomeView: View {
             tint: .cyan,
             value: String(localized: "Read") + " " + ActivityMonitorFormat.throughput(snapshot.diskRead),
             subtitle: String(localized: "Write") + " " + ActivityMonitorFormat.throughput(snapshot.diskWrite),
-            valueFontSize: 11.5
+            valueFontSize: 11.5,
+            showsGraph: showHistory
         ) {
             ActivityDualSparkline(
                 primary: snapshot.diskReadHistory,
                 secondary: snapshot.diskWriteHistory,
                 primaryColor: .cyan,
                 secondaryColor: .yellow
+            )
+        }
+    }
+
+    private var gpuCard: some View {
+        let snapshot = manager.snapshot
+        var subtitleParts: [String] = []
+        if snapshot.gpuMemoryUsedBytes > 0 {
+            subtitleParts.append(
+                String(localized: "VRAM") + " " + ActivityMonitorFormat.bytes(snapshot.gpuMemoryUsedBytes)
+            )
+        }
+        if showTemperature, let temperature = snapshot.gpuTemperatureCelsius {
+            subtitleParts.append(ActivityMonitorFormat.temperature(temperature, unit: temperatureUnit))
+        }
+        return ActivityMetricCard(
+            title: String(localized: "GPU"),
+            icon: "memorychip.fill",
+            tint: .teal,
+            value: ActivityMonitorFormat.percent(snapshot.gpuUsage, fractionDigits: 0),
+            subtitle: subtitleParts.joined(separator: " · "),
+            showsGraph: showHistory
+        ) {
+            ActivitySparkline(values: snapshot.gpuHistory, color: .teal, upperBound: 100)
+        }
+    }
+
+    private var fanCard: some View {
+        let snapshot = manager.snapshot
+        let value: String
+        if fanUnit == .percent, let percent = snapshot.fanPercent {
+            value = ActivityMonitorFormat.percent(percent, fractionDigits: 0)
+        } else if let rpm = snapshot.fanRPM {
+            value = ActivityMonitorFormat.fan(rpm)
+        } else {
+            value = "—"
+        }
+        var subtitleParts: [String] = []
+        if showTemperature {
+            if let cpu = snapshot.cpuTemperatureCelsius {
+                subtitleParts.append(
+                    "CPU " + ActivityMonitorFormat.temperature(cpu, unit: temperatureUnit)
+                )
+            }
+            if let gpu = snapshot.gpuTemperatureCelsius {
+                subtitleParts.append(
+                    "GPU " + ActivityMonitorFormat.temperature(gpu, unit: temperatureUnit)
+                )
+            }
+        }
+        let historyUpperBound: Double? = fanUnit == .percent ? 100 : nil
+        return ActivityMetricCard(
+            title: String(localized: "Fan"),
+            icon: "fanblades.fill",
+            tint: .yellow,
+            value: value,
+            subtitle: subtitleParts.joined(separator: " · "),
+            valueFontSize: 13.5,
+            showsGraph: showHistory
+        ) {
+            ActivitySparkline(
+                values: snapshot.fanHistory,
+                color: .yellow,
+                upperBound: historyUpperBound
             )
         }
     }
@@ -203,12 +297,28 @@ struct CompactActivityMonitorView: View {
     @Default(.showActivityMonitorMemory) private var showMemory
     @Default(.showActivityMonitorNetwork) private var showNetwork
     @Default(.showActivityMonitorDisk) private var showDisk
+    @Default(.showActivityMonitorGPU) private var showGPU
+    @Default(.showActivityMonitorFan) private var showFan
+    @Default(.showActivityMonitorHistory) private var showHistory
+    @Default(.activityMonitorFanUnit) private var fanUnit
     @State private var activeProcessSort: ActivityProcessSort?
     @State private var popoverToken = UUID()
     @State private var samplingToken = UUID()
 
+    private var showsGPU: Bool {
+        showGPU && manager.capabilities.supportsGPU
+    }
+
+    private var showsFan: Bool {
+        showFan && manager.capabilities.supportsFan
+    }
+
+    private var visibleMetricCount: Int {
+        [showCPU, showMemory, showNetwork, showDisk, showsGPU, showsFan].filter { $0 }.count
+    }
+
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 2) {
             if showCPU {
                 let snapshot = manager.snapshot
                 ActivityCompactRow(
@@ -216,6 +326,7 @@ struct CompactActivityMonitorView: View {
                     icon: "cpu",
                     tint: .blue,
                     value: ActivityMonitorFormat.percent(snapshot.cpuUsage, fractionDigits: 0),
+                    showsGraph: showHistory,
                     action: { activeProcessSort = .cpu }
                 ) {
                     ActivitySparkline(values: snapshot.cpuHistory, color: .blue, upperBound: 100)
@@ -228,6 +339,7 @@ struct CompactActivityMonitorView: View {
                     icon: "memorychip",
                     tint: .green,
                     value: ActivityMonitorFormat.percent(snapshot.memoryUsage, fractionDigits: 0),
+                    showsGraph: showHistory,
                     action: { activeProcessSort = .memory }
                 ) {
                     ActivitySparkline(values: snapshot.memoryHistory, color: .green, upperBound: 100)
@@ -239,7 +351,8 @@ struct CompactActivityMonitorView: View {
                     title: String(localized: "Network"),
                     icon: "network",
                     tint: .orange,
-                    value: "↓\(ActivityMonitorFormat.compactThroughput(snapshot.networkDownload)) ↑\(ActivityMonitorFormat.compactThroughput(snapshot.networkUpload))"
+                    value: "↓\(ActivityMonitorFormat.compactThroughput(snapshot.networkDownload)) ↑\(ActivityMonitorFormat.compactThroughput(snapshot.networkUpload))",
+                    showsGraph: showHistory
                 ) {
                     ActivityDualSparkline(
                         primary: snapshot.networkDownloadHistory,
@@ -255,7 +368,8 @@ struct CompactActivityMonitorView: View {
                     title: String(localized: "Disk"),
                     icon: "internaldrive",
                     tint: .cyan,
-                    value: "↓\(ActivityMonitorFormat.compactThroughput(snapshot.diskRead)) ↑\(ActivityMonitorFormat.compactThroughput(snapshot.diskWrite))"
+                    value: "↓\(ActivityMonitorFormat.compactThroughput(snapshot.diskRead)) ↑\(ActivityMonitorFormat.compactThroughput(snapshot.diskWrite))",
+                    showsGraph: showHistory
                 ) {
                     ActivityDualSparkline(
                         primary: snapshot.diskReadHistory,
@@ -265,12 +379,41 @@ struct CompactActivityMonitorView: View {
                     )
                 }
             }
+            if showsGPU {
+                let snapshot = manager.snapshot
+                ActivityCompactRow(
+                    title: String(localized: "GPU"),
+                    icon: "memorychip.fill",
+                    tint: .teal,
+                    value: ActivityMonitorFormat.percent(snapshot.gpuUsage, fractionDigits: 0),
+                    showsGraph: showHistory
+                ) {
+                    ActivitySparkline(values: snapshot.gpuHistory, color: .teal, upperBound: 100)
+                }
+            }
+            if showsFan {
+                let snapshot = manager.snapshot
+                ActivityCompactRow(
+                    title: String(localized: "Fan"),
+                    icon: "fanblades.fill",
+                    tint: .yellow,
+                    value: fanValueText(for: snapshot),
+                    showsGraph: showHistory
+                ) {
+                    ActivitySparkline(
+                        values: snapshot.fanHistory,
+                        color: .yellow,
+                        upperBound: fanUnit == .percent ? 100 : nil
+                    )
+                }
+            }
         }
-        .frame(height: 120, alignment: .top)
+        .frame(height: max(18, min(120, CGFloat(visibleMetricCount) * 20 - 2)), alignment: .top)
         .popover(item: $activeProcessSort, arrowEdge: .bottom) { sort in
             ActivityProcessPopoverView(initialSort: sort)
         }
         .onAppear {
+            manager.refreshSensorCapabilities()
             manager.startSampling(token: samplingToken)
         }
         .onChange(of: activeProcessSort) { _, newValue in
@@ -284,6 +427,16 @@ struct CompactActivityMonitorView: View {
             vm.setAutoCloseSuppression(false, token: popoverToken)
         }
     }
+
+    private func fanValueText(for snapshot: ActivitySnapshot) -> String {
+        if fanUnit == .percent, let percent = snapshot.fanPercent {
+            return ActivityMonitorFormat.percent(percent, fractionDigits: 0)
+        }
+        if let rpm = snapshot.fanRPM {
+            return ActivityMonitorFormat.fan(rpm)
+        }
+        return "—"
+    }
 }
 
 // MARK: - 卡片与迷你图表
@@ -295,6 +448,7 @@ private struct ActivityMetricCard<Graph: View>: View {
     let value: String
     let subtitle: String
     let valueFontSize: CGFloat
+    let showsGraph: Bool
     let action: (() -> Void)?
     let graph: () -> Graph
 
@@ -305,6 +459,7 @@ private struct ActivityMetricCard<Graph: View>: View {
         value: String,
         subtitle: String,
         valueFontSize: CGFloat = 15,
+        showsGraph: Bool = true,
         action: (() -> Void)? = nil,
         @ViewBuilder graph: @escaping () -> Graph
     ) {
@@ -314,6 +469,7 @@ private struct ActivityMetricCard<Graph: View>: View {
         self.value = value
         self.subtitle = subtitle
         self.valueFontSize = valueFontSize
+        self.showsGraph = showsGraph
         self.action = action
         self.graph = graph
     }
@@ -336,8 +492,13 @@ private struct ActivityMetricCard<Graph: View>: View {
                     .minimumScaleFactor(0.7)
             }
             .frame(height: 16)
-            graph()
-                .frame(height: 22)
+            if showsGraph {
+                graph()
+                    .frame(height: 22)
+            } else {
+                Color.clear
+                    .frame(height: 22)
+            }
             Text(verbatim: subtitle)
                 .font(.system(size: 9, weight: .medium))
                 .monospacedDigit()
@@ -372,6 +533,7 @@ private struct ActivityCompactRow<Graph: View>: View {
     let icon: String
     let tint: Color
     let value: String
+    let showsGraph: Bool
     let action: (() -> Void)?
     let graph: () -> Graph
 
@@ -380,6 +542,7 @@ private struct ActivityCompactRow<Graph: View>: View {
         icon: String,
         tint: Color,
         value: String,
+        showsGraph: Bool = true,
         action: (() -> Void)? = nil,
         @ViewBuilder graph: @escaping () -> Graph
     ) {
@@ -387,6 +550,7 @@ private struct ActivityCompactRow<Graph: View>: View {
         self.icon = icon
         self.tint = tint
         self.value = value
+        self.showsGraph = showsGraph
         self.action = action
         self.graph = graph
     }
@@ -394,28 +558,32 @@ private struct ActivityCompactRow<Graph: View>: View {
     var body: some View {
         let content = HStack(spacing: 6) {
             Image(systemName: icon)
-                .font(.system(size: 9, weight: .semibold))
+                .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(tint)
-                .frame(width: 11)
+                .frame(width: 10)
             Text(verbatim: title)
-                .font(.system(size: 9.5, weight: .semibold))
+                .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.65))
-                .frame(width: 42, alignment: .leading)
+                .frame(width: 38, alignment: .leading)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-            graph()
-                .frame(height: 13)
-                .frame(maxWidth: .infinity)
-                .layoutPriority(1)
+            if showsGraph {
+                graph()
+                    .frame(height: 10)
+                    .frame(maxWidth: .infinity)
+                    .layoutPriority(1)
+            } else {
+                Spacer(minLength: 0)
+            }
             Text(verbatim: value)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .frame(minWidth: 42, alignment: .trailing)
+                .frame(minWidth: 40, alignment: .trailing)
         }
-        .frame(height: 24)
+        .frame(height: 18)
         .contentShape(Rectangle())
 
         if let action {

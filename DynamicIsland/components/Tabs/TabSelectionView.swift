@@ -43,6 +43,7 @@ struct TabSelectionView: View {
     // Observed so the tab list refreshes when the Home tab's content toggles change.
     @Default(.showCalendar) private var showCalendar
     @Default(.showActivityMonitor) private var showActivityMonitor
+    @Default(.showAgentActivity) private var showAgentActivity
     @Default(.showMirror) private var showMirror
     @Default(.showStandardMediaControls) private var showStandardMediaControls
     @Default(.enableMinimalisticUI) private var enableMinimalisticUI
@@ -78,16 +79,14 @@ struct TabSelectionView: View {
     @State private var requestedSwipeStep: Int?
     
     private var tabs: [TabModel] {
-        var tabsArray: [TabModel] = []
-
-        if coordinator.availableStandardTabs.contains(.home) {
-            tabsArray.append(TabModel(label: "Home", icon: "house.fill", view: .home))
-        }
-        return tabsArray
+        // 首页是唯一的固定视图，不再渲染左上角的 Home 标签按钮。
+        []
     }
     @ViewBuilder
     var body: some View {
-        if tabBarPosition == .left {
+        if tabs.isEmpty {
+            EmptyView()
+        } else if tabBarPosition == .left {
             tabStack(vertical: true)
         } else {
             // Clipping a column to a capsule would cut the first and last icon,
