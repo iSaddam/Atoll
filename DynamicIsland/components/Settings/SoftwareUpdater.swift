@@ -23,6 +23,21 @@
 import SwiftUI
 import Sparkle
 
+/// 全局唯一的更新器入口：设置页「关于」面板与菜单栏入口共用同一个 `SPUUpdater`，
+/// 避免两处各自创建控制器导致更新状态（检查中/可更新）互不同步。
+enum AppUpdater {
+    /// 保留委托实例：它按用户选择的更新通道返回对应的 appcast 地址。
+    static let delegate = AtollUpdaterDelegate()
+
+    static let controller = SPUStandardUpdaterController(
+        startingUpdater: !AppRuntimeEnvironment.isUITesting,
+        updaterDelegate: delegate,
+        userDriverDelegate: nil
+    )
+
+    static var updater: SPUUpdater { controller.updater }
+}
+
 final class CheckForUpdatesViewModel: ObservableObject {
     @Published var canCheckForUpdates = false
 
@@ -51,32 +66,48 @@ struct CheckForUpdatesView: View {
 
 struct UpdaterSettingsView: View {
     private let updater: SPUUpdater
-    
-    @State private var automaticallyChecksForUpdates: Bool
-    @State private var automaticallyDownloadsUpdates: Bool
-    
+
     init(updater: SPUUpdater) {
         self.updater = updater
-        self.automaticallyChecksForUpdates = updater.automaticallyChecksForUpdates
-        self.automaticallyDownloadsUpdates = updater.automaticallyDownloadsUpdates
     }
-    
+
     var body: some View {
         Section {
-            Toggle("Automatically check for updates", isOn: $automaticallyChecksForUpdates)
-                .onChange(of: automaticallyChecksForUpdates) { _, newValue in
-                    updater.automaticallyChecksForUpdates = newValue
-                }
-            
-            Toggle("Automatically download updates", isOn: $automaticallyDownloadsUpdates)
-                .disabled(!automaticallyChecksForUpdates)
-                .onChange(of: automaticallyDownloadsUpdates) { _, newValue in
-                    updater.automaticallyDownloadsUpdates = newValue
-                }
+            UpdaterToggleRows(updater: updater)
         } header: {
             HStack {
                 Text("Software updates")
             }
         }
+    }
+}
+
+/// 两项自动更新开关。
+///
+/// 单独拆出来是为了让「关于」面板把它们放进自己的分组：SwiftUI 的 `Section` 不能嵌套，
+/// 直接把带分组的 `UpdaterSettingsView` 塞进另一个分组会导致布局错乱。
+struct UpdaterToggleRows: View {
+    private let updater: SPUUpdater
+
+    @State private var automaticallyChecksForUpdates: Bool
+    @State private var automaticallyDownloadsUpdates: Bool
+
+    init(updater: SPUUpdater) {
+        self.updater = updater
+        self.automaticallyChecksForUpdates = updater.automaticallyChecksForUpdates
+        self.automaticallyDownloadsUpdates = updater.automaticallyDownloadsUpdates
+    }
+
+    var body: some View {
+        Toggle("Automatically check for updates", isOn: $automaticallyChecksForUpdates)
+            .onChange(of: automaticallyChecksForUpdates) { _, newValue in
+                updater.automaticallyChecksForUpdates = newValue
+            }
+
+        Toggle("Automatically download updates", isOn: $automaticallyDownloadsUpdates)
+            .disabled(!automaticallyChecksForUpdates)
+            .onChange(of: automaticallyDownloadsUpdates) { _, newValue in
+                updater.automaticallyDownloadsUpdates = newValue
+            }
     }
 }

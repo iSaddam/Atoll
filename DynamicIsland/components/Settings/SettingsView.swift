@@ -51,6 +51,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case battery
     case downloads
     case shortcuts
+    case about
 
     var id: String { rawValue }
 
@@ -62,6 +63,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .hudAndOSD, .battery, .shortcuts:                               return .system
         case .calendar:                                                       return .productivity
         case .downloads:                                                      return .utilities
+        case .about:                                                          return .utilities
         }
     }
 
@@ -78,6 +80,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .battery: return String(localized: "Battery")
         case .downloads: return String(localized: "Downloads")
         case .shortcuts: return String(localized: "Shortcuts")
+        case .about: return String(localized: "About")
         }
     }
 
@@ -94,6 +97,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .battery: return "battery.100.bolt"
         case .downloads: return "square.and.arrow.down"
         case .shortcuts: return "keyboard"
+        case .about: return "info.circle"
         }
     }
 
@@ -112,6 +116,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .battery: return .green
         case .downloads: return .blue
         case .shortcuts: return .gray
+        case .about: return .teal
         }
     }
 
@@ -396,6 +401,9 @@ enum SettingsSearchIndex {
         SettingsSearchEntry(tab: .shortcuts, title: "Enable global keyboard shortcuts", keywords: ["keyboard", "shortcut"], highlightID: SettingsTab.shortcuts.highlightID(for: "Enable global keyboard shortcuts")),
         SettingsSearchEntry(tab: .shortcuts, title: "Close automatically after 3 seconds", keywords: ["toggle notch open", "auto close", "auto hide", "shortcut", "hotkey"], highlightID: SettingsTab.shortcuts.highlightID(for: "Close automatically after 3 seconds")),
 
+        // About
+        SettingsSearchEntry(tab: .about, title: "Check for Updates", keywords: ["update", "version", "about", "author"], highlightID: SettingsTab.about.highlightID(for: "Check for Updates")),
+
     ]
 
     /// Which segment of the Lock Screen tab a search result lives on, or nil
@@ -526,10 +534,17 @@ private struct SettingsForm<Content: View>: View {
 
 
 struct SettingsView: View {
-    @State private var selectedTab: SettingsTab = .general
+    /// 打开设置窗口时默认选中的页签：菜单栏「关于」入口需要直接落到关于面板。
+    var initialTab: SettingsTab = .general
+    @State private var selectedTab: SettingsTab
     @State private var searchText: String = ""
     @StateObject private var highlightCoordinator = SettingsHighlightCoordinator()
     @Default(.enableMinimalisticUI) var enableMinimalisticUI
+
+    init(initialTab: SettingsTab = .general) {
+        self.initialTab = initialTab
+        _selectedTab = State(initialValue: initialTab)
+    }
 
     var body: some View {
         NavigationSplitView {
@@ -675,7 +690,8 @@ struct SettingsView: View {
             // Productivity
             .calendar,
             // Utilities (experimental panes last)
-            .downloads
+            .downloads,
+            .about
         ]
 
         return ordered
@@ -901,6 +917,10 @@ struct SettingsView: View {
         case .shortcuts:
             SettingsForm(tab: .shortcuts) {
                 Shortcuts()
+            }
+        case .about:
+            SettingsForm(tab: .about) {
+                AboutSettings()
             }
         }
     }

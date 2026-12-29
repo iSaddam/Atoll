@@ -48,9 +48,12 @@ class SettingsWindowController: NSWindowController {
         fatalError("init(coder:) has not been implemented")
     }
     
+    /// 当前窗口内容的页签；内容释放后重建时要沿用，避免再次打开时跳回「通用」。
+    private var currentTab: SettingsTab = .general
+
     private func installContent() {
         guard let window = window else { return }
-        let hostingView = NSHostingView(rootView: SettingsView())
+        let hostingView = NSHostingView(rootView: SettingsView(initialTab: currentTab))
         window.contentView = hostingView
         hasContent = true
     }
@@ -88,10 +91,19 @@ class SettingsWindowController: NSWindowController {
         ScreenCaptureVisibilityManager.shared.register(window, scope: .panelsOnly)
     }
     
-    func showWindow() {
+    /// 打开设置窗口；传入 `selecting` 时直接定位到该页签（菜单栏「关于」入口使用）。
+    func showWindow(selecting tab: SettingsTab? = nil) {
         // Ensure window exists
         _ = window
-        if !hasContent {
+        if let tab {
+            // 明确指定页签：内容已存在且页签不同才重建，避免破坏窗口里已有的滚动位置。
+            if !hasContent || tab != currentTab {
+                currentTab = tab
+                installContent()
+            }
+        } else if !hasContent {
+            // 内容已释放：从菜单栏「设置」进入时回到默认页签，与改动前的行为保持一致。
+            currentTab = .general
             installContent()
         }
 

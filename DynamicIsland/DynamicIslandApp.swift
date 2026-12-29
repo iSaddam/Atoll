@@ -30,24 +30,17 @@ struct DynamicNotchApp: App {
     @Default(.menubarIcon) var showMenuBarIcon
     @Environment(\.openWindow) var openWindow
 
-    let updaterController: SPUStandardUpdaterController
-    /// Retained delegate instance that dynamically selects the Sparkle feed URL
-    /// based on the user's update channel preference.
-    private let updaterDelegate = AtollUpdaterDelegate()
-
-    init() {
-        // Skip Sparkle's launch-time update check during UI testing.
-        // The AtollUpdaterDelegate overrides the feed URL at runtime
-        // based on the user's selected update channel.
-        updaterController = SPUStandardUpdaterController(
-            startingUpdater: !AppRuntimeEnvironment.isUITesting,
-            updaterDelegate: updaterDelegate, userDriverDelegate: nil)
-    }
+    /// 更新器统一由 `AppUpdater` 持有：菜单栏入口与设置页「关于」面板共用同一实例，
+    /// 避免两处各自创建控制器导致「正在检查 / 已是最新」等状态互不同步。
+    let updaterController: SPUStandardUpdaterController = AppUpdater.controller
 
     var body: some Scene {
         MenuBarExtra("dynamic.island", systemImage: "mountain.2.fill", isInserted: $showMenuBarIcon) {
             Button("Settings") {
                 SettingsWindowController.shared.showWindow()
+            }
+            Button("About Atoll") {
+                SettingsWindowController.shared.showWindow(selecting: .about)
             }
             CheckForUpdatesView(updater: updaterController.updater)
             Divider()
