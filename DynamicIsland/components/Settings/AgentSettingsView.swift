@@ -608,12 +608,7 @@ struct AgentSettings: View {
     }
 
     private func agentTint(for kind: AgentKind) -> Color {
-        switch kind {
-        case .codex: return .cyan
-        case .opencode: return .orange
-        case .claude: return Color(red: 0.88, green: 0.43, blue: 0.24)
-        case .other: return .purple
-        }
+        kind.accentColor
     }
 
     private func currentPetLabel(for kind: AgentKind) -> String {

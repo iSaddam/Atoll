@@ -29,6 +29,7 @@ private struct AgentProbeResult {
     let cpuUsage: Double
     let latestActivity: Date?
     let title: String?
+    let tasks: [AgentTaskProbeItem]
 }
 
 /// 仅在本机读取进程与任务元数据；不读取对话正文，也不访问网络。
@@ -51,8 +52,9 @@ private final class AgentActivityProbe: @unchecked Sendable {
     private var previousSampleDate: Date?
     private var claudeLatestFile: URL?
     private var claudeLastDirectoryScan: Date?
+    private let sessionMonitor = AgentSessionMonitor()
 
-    func sample() -> [AgentProbeResult] {
+    func sample(disabledKinds: Set<String> = []) -> [AgentProbeResult] {
         let now = Date()
         let currentPIDs = currentProcessIDs()
         let currentSet = Set(currentPIDs)
@@ -114,9 +116,64 @@ private final class AgentActivityProbe: @unchecked Sendable {
         let claudeProcessCount = rootsByKind[.claude]?.count ?? 0
         let otherProcesses = rootsByKind[.other] ?? []
 
-        let codexInfo = codexProcessCount > 0 ? readCodexActivity(now: now) : (nil, nil)
-        let openCodeInfo = openCodeProcessCount > 0 ? readOpenCodeActivity(now: now) : (nil, nil)
-        let claudeActivity = claudeProcessCount > 0 ? readClaudeActivity(now: now) : nil
+        let codexMetadata = sessionMonitor.metadata(
+            for: .codex,
+            presenceSignature: codexProcessCount > 0 && !disabledKinds.contains(AgentKind.codex.rawValue)
+                ? "present" : "absent",
+            otherAgentNames: [],
+            now: now
+        )
+        let openCodeMetadata = sessionMonitor.metadata(
+            for: .opencode,
+            presenceSignature: openCodeProcessCount > 0 && !disabledKinds.contains(AgentKind.opencode.rawValue)
+                ? "present" : "absent",
+            otherAgentNames: [],
+            now: now
+        )
+        let claudeMetadata = sessionMonitor.metadata(
+            for: .claude,
+            presenceSignature: claudeProcessCount > 0 && !disabledKinds.contains(AgentKind.claude.rawValue)
+                ? "present" : "absent",
+            otherAgentNames: [],
+            now: now
+        )
+
+        let otherNames = Set(otherProcesses.compactMap { $0.value.agentName })
+        let otherSignature: String
+        if otherProcesses.isEmpty || disabledKinds.contains(AgentKind.other.rawValue) {
+            otherSignature = "absent"
+        } else {
+            otherSignature = otherNames.sorted().joined(separator: "|")
+        }
+        let otherMetadata = sessionMonitor.metadata(
+            for: .other,
+            presenceSignature: otherSignature,
+            otherAgentNames: otherNames,
+            now: now
+        )
+
+        // Aider/Goose 等没有会话目录的 CLI 用进程数兜底；Gemini/dsh 已有会话计数，不重复追加。
+        let sessionManagedOtherNames: Set<String> = ["Gemini", "DeepSeek Harness"]
+        var otherTasks = otherMetadata.tasks
+        var otherFallbackPresent = false
+        for (pid, entry) in otherProcesses {
+            let name = entry.agentName ?? String(localized: "Other Agent")
+            if sessionManagedOtherNames.contains(name) { continue }
+            otherFallbackPresent = true
+            otherTasks.append(
+                AgentTaskProbeItem(
+                    id: "process:\(name.lowercased()):\(pid)",
+                    agentName: name,
+                    title: "",
+                    startedAt: nil,
+                    lastActivity: now
+                )
+            )
+        }
+        let otherLatestActivity = otherFallbackPresent ? now : otherMetadata.latestActivity
+        let primaryOtherName = otherTasks.first?.agentName
+            ?? otherNames.sorted().first
+            ?? String(localized: "Other Agent")
 
         var results: [AgentProbeResult] = [
             AgentProbeResult(
@@ -124,38 +181,40 @@ private final class AgentActivityProbe: @unchecked Sendable {
                 name: "Codex",
                 processCount: codexProcessCount,
                 cpuUsage: cpuUsageByKind[.codex] ?? 0,
-                latestActivity: codexInfo.0,
-                title: codexInfo.1
+                latestActivity: codexMetadata.latestActivity,
+                title: codexMetadata.title,
+                tasks: codexMetadata.tasks
             ),
             AgentProbeResult(
                 kind: .opencode,
                 name: "OpenCode",
                 processCount: openCodeProcessCount,
                 cpuUsage: cpuUsageByKind[.opencode] ?? 0,
-                latestActivity: openCodeInfo.0,
-                title: openCodeInfo.1
+                latestActivity: openCodeMetadata.latestActivity,
+                title: openCodeMetadata.title,
+                tasks: openCodeMetadata.tasks
             ),
             AgentProbeResult(
                 kind: .claude,
                 name: "Claude Code",
                 processCount: claudeProcessCount,
                 cpuUsage: cpuUsageByKind[.claude] ?? 0,
-                latestActivity: claudeActivity,
-                title: nil
+                latestActivity: claudeMetadata.latestActivity,
+                title: claudeMetadata.title,
+                tasks: claudeMetadata.tasks
             )
         ]
 
         if !otherProcesses.isEmpty {
-            let name = otherProcesses.compactMap { $0.value.agentName }.first
-                ?? String(localized: "Other Agent")
             results.append(
                 AgentProbeResult(
                     kind: .other,
-                    name: name,
+                    name: primaryOtherName,
                     processCount: otherProcesses.count,
                     cpuUsage: cpuUsageByKind[.other] ?? 0,
-                    latestActivity: nil,
-                    title: nil
+                    latestActivity: otherLatestActivity,
+                    title: otherMetadata.title,
+                    tasks: otherTasks
                 )
             )
         } else {
@@ -166,7 +225,8 @@ private final class AgentActivityProbe: @unchecked Sendable {
                     processCount: 0,
                     cpuUsage: 0,
                     latestActivity: nil,
-                    title: nil
+                    title: nil,
+                    tasks: []
                 )
             )
         }
@@ -253,6 +313,9 @@ private final class AgentActivityProbe: @unchecked Sendable {
         if basename == "aider" { return (.other, "Aider") }
         if basename == "goose" { return (.other, "Goose") }
         if basename == "gemini" { return (.other, "Gemini") }
+        if basename == "dsh" || basename == "deepseek-harness" || basename == "deepseek" {
+            return (.other, "DeepSeek Harness")
+        }
 
         guard !arguments.isEmpty else { return nil }
         let loweredArguments = arguments.map { $0.lowercased() }
@@ -277,6 +340,12 @@ private final class AgentActivityProbe: @unchecked Sendable {
         if argumentBasenames.contains("aider") { return (.other, "Aider") }
         if argumentBasenames.contains("goose") { return (.other, "Goose") }
         if argumentBasenames.contains("gemini") { return (.other, "Gemini") }
+        if argumentBasenames.contains("dsh")
+            || loweredArguments.contains(where: {
+                $0.contains("deepseek-harness") || $0.contains("@deepseek-ai/")
+            }) {
+            return (.other, "DeepSeek Harness")
+        }
         return nil
     }
 
@@ -650,12 +719,15 @@ final class AgentTaskManager: ObservableObject {
     private var lastStates: [AgentKind: AgentTaskState] = [:]
     private var activeSince: [AgentKind: Date] = [:]
     private var doneUntil: [AgentKind: Date] = [:]
+    private var taskFirstSeen: [String: Date] = [:]
+    private var lastActiveTaskItems: [AgentKind: [AgentTaskProbeItem]] = [:]
     private var rotationIndex = 0
-    private var lastRotationDate = Date.distantPast
+    private var rotationKinds: [AgentKind] = []
+    private var rotationTask: Task<Void, Never>?
 
     private let pollInterval: TimeInterval = 3.0
     private let doneDisplayDuration: TimeInterval = 6.0
-    private let rotationInterval: TimeInterval = 6.0
+    private let rotationInterval: TimeInterval = 3.5
 
     private init() {
         Defaults.publisher(.enableAgentTaskMonitor)
@@ -671,9 +743,13 @@ final class AgentTaskManager: ObservableObject {
             .dropFirst()
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.rotationIndex = 0
-                    self?.lastRotationDate = .distantPast
-                    self?.updateMonitoringState()
+                    guard let self else { return }
+                    self.rotationIndex = 0
+                    self.rotationKinds = []
+                    self.rotationTask?.cancel()
+                    self.rotationTask = nil
+                    self.updateMonitoringState()
+                    self.updateFeaturedAgent(from: self.activeAgents, now: Date())
                 }
             }
             .store(in: &cancellables)
@@ -688,6 +764,15 @@ final class AgentTaskManager: ObservableObject {
 
     func snapshot(for kind: AgentKind) -> AgentTaskSnapshot? {
         agents.first { $0.kind == kind }
+    }
+
+    /// 所有 Agent 当前运行中的具体任务总数（按会话/任务计，不按进程计）。
+    var totalRunningTaskCount: Int {
+        activeAgents.reduce(0) { $0 + $1.runningTaskCount }
+    }
+
+    var hasRunningTasks: Bool {
+        activeAgents.contains { $0.runningTaskCount > 0 }
     }
 
     private func updateMonitoringState() {
@@ -715,6 +800,9 @@ final class AgentTaskManager: ObservableObject {
     private func stopMonitoring(clearSnapshots: Bool) {
         timer?.invalidate()
         timer = nil
+        rotationTask?.cancel()
+        rotationTask = nil
+        rotationKinds = []
         probeInFlight = false
         if clearSnapshots {
             agents = []
@@ -723,6 +811,9 @@ final class AgentTaskManager: ObservableObject {
             lastStates.removeAll()
             activeSince.removeAll()
             doneUntil.removeAll()
+            taskFirstSeen.removeAll()
+            lastActiveTaskItems.removeAll()
+            rotationIndex = 0
         }
     }
 
@@ -730,8 +821,9 @@ final class AgentTaskManager: ObservableObject {
         guard Defaults[.enableAgentTaskMonitor], !probeInFlight else { return }
         probeInFlight = true
         let probe = self.probe
+        let disabledKinds = Set(Defaults[.disabledAgentKinds])
         probeQueue.async { [weak self] in
-            let results = probe.sample()
+            let results = probe.sample(disabledKinds: disabledKinds)
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.probeInFlight = false
@@ -790,30 +882,102 @@ final class AgentTaskManager: ObservableObject {
             }
 
             lastStates[kind] = state
+
+            // 状态活跃时挂上具体会话；完成态保留最后一次任务列表几秒便于回看。
+            var taskItems: [AgentTaskItem] = []
+            if state.isActive || state == .done {
+                let sourceTasks: [AgentTaskProbeItem]
+                if state.isActive {
+                    sourceTasks = result.tasks.isEmpty
+                        ? [
+                            AgentTaskProbeItem(
+                                id: "\(kind.rawValue):process",
+                                agentName: result.name,
+                                title: result.title ?? "",
+                                startedAt: activeSince[kind],
+                                lastActivity: result.latestActivity
+                            )
+                        ]
+                        : result.tasks
+                    lastActiveTaskItems[kind] = sourceTasks
+                } else {
+                    sourceTasks = lastActiveTaskItems[kind] ?? [
+                        AgentTaskProbeItem(
+                            id: "\(kind.rawValue):process",
+                            agentName: result.name,
+                            title: result.title ?? "",
+                            startedAt: activeSince[kind],
+                            lastActivity: result.latestActivity
+                        )
+                    ]
+                }
+                let itemState: AgentTaskState = state == .done ? .done : state
+                for item in sourceTasks {
+                    let startedAt = item.startedAt
+                        ?? taskFirstSeen[item.id]
+                        ?? activeSince[kind]
+                        ?? now
+                    taskFirstSeen[item.id] = startedAt
+                    taskItems.append(
+                        AgentTaskItem(
+                            id: item.id,
+                            agentKind: kind,
+                            agentName: item.agentName,
+                            title: item.title,
+                            state: itemState,
+                            startedAt: startedAt,
+                            lastActivity: item.lastActivity ?? result.latestActivity
+                        )
+                    )
+                }
+            } else {
+                lastActiveTaskItems[kind] = nil
+            }
+
+            let trimmedResultTitle = result.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let snapshotTitle: String?
+            if let trimmedResultTitle, !trimmedResultTitle.isEmpty {
+                snapshotTitle = trimmedResultTitle
+            } else {
+                snapshotTitle = taskItems.first?.title
+            }
+
             snapshots.append(
                 AgentTaskSnapshot(
                     kind: kind,
                     name: result.name,
                     state: state,
-                    title: result.title,
+                    title: snapshotTitle,
                     processCount: result.processCount,
                     cpuUsage: result.cpuUsage,
                     lastActivity: result.latestActivity,
-                    activeSince: activeSince[kind]
+                    activeSince: activeSince[kind],
+                    tasks: taskItems
                 )
             )
         }
 
-        agents = snapshots
+        // 清理已经消失的任务开始时间，避免长期运行时字典不断膨胀。
+        let liveTaskIDs = Set(snapshots.flatMap { $0.tasks.map(\.id) })
+        taskFirstSeen = taskFirstSeen.filter { liveTaskIDs.contains($0.key) }
+
+        if agents != snapshots {
+            agents = snapshots
+        }
         let visible = snapshots.filter { $0.hasVisibleTask }
-        activeAgents = visible
+        if activeAgents != visible {
+            activeAgents = visible
+        }
         updateFeaturedAgent(from: visible, now: now)
     }
 
     private func updateFeaturedAgent(from visible: [AgentTaskSnapshot], now: Date) {
         guard !visible.isEmpty else {
-            featuredAgent = nil
+            rotationKinds = []
+            rotationTask?.cancel()
+            rotationTask = nil
             rotationIndex = 0
+            publishFeatured(nil)
             return
         }
 
@@ -827,15 +991,55 @@ final class AgentTaskManager: ObservableObject {
             return (lhs.lastActivity ?? .distantPast) > (rhs.lastActivity ?? .distantPast)
         }
 
-        if Defaults[.agentDisplayMode] == .rotate, ordered.count > 1 {
-            if now.timeIntervalSince(lastRotationDate) >= rotationInterval {
-                rotationIndex = (rotationIndex + 1) % ordered.count
-                lastRotationDate = now
-            }
-            featuredAgent = ordered[rotationIndex % ordered.count]
+        // 有多个 Agent 同时运行时无视优先级设置始终轮播；只有完成态才遵循用户选择。
+        let activeSnapshots = ordered.filter { $0.state.isActive }
+        let rotationPool: [AgentTaskSnapshot]
+        if activeSnapshots.count > 1 {
+            rotationPool = activeSnapshots
+        } else if Defaults[.agentDisplayMode] == .rotate, ordered.count > 1 {
+            rotationPool = ordered
         } else {
+            rotationKinds = []
+            rotationTask?.cancel()
+            rotationTask = nil
             rotationIndex = 0
-            featuredAgent = ordered.first
+            publishFeatured(ordered.first)
+            return
+        }
+
+        let kinds = rotationPool.map(\.kind)
+        if kinds != rotationKinds {
+            rotationKinds = kinds
+            if !kinds.isEmpty {
+                rotationIndex %= kinds.count
+            }
+        }
+        publishFeatured(rotationPool[rotationIndex % rotationPool.count])
+        scheduleRotationIfNeeded()
+    }
+
+    private func scheduleRotationIfNeeded() {
+        guard rotationTask == nil, rotationKinds.count > 1 else { return }
+        let interval = rotationInterval
+        rotationTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(interval))
+            guard !Task.isCancelled, let self else { return }
+            self.rotationTask = nil
+            guard self.rotationKinds.count > 1 else { return }
+            self.rotationIndex = (self.rotationIndex + 1) % self.rotationKinds.count
+            let nextKind = self.rotationKinds[self.rotationIndex]
+            if let next = self.activeAgents.first(where: { $0.kind == nextKind }) {
+                self.publishFeatured(next)
+            } else {
+                self.publishFeatured(self.activeAgents.first)
+            }
+            self.scheduleRotationIfNeeded()
+        }
+    }
+
+    private func publishFeatured(_ snapshot: AgentTaskSnapshot?) {
+        if featuredAgent != snapshot {
+            featuredAgent = snapshot
         }
     }
 

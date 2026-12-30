@@ -467,6 +467,24 @@ struct ContentView: View {
         recordingHUDLayout.isVisible
     }
 
+    /// 收起态宠物 Live Activity 当前是否真正显示；用于拦截“悬浮自动展开完整刘海”，
+    /// 让悬浮改为展开任务列表、点击才打开完整面板。
+    private var agentPetLiveActivityVisibleOnClosedNotch: Bool {
+        guard !isCurrentScreenExpansionVisible,
+              vm.notchState == .closed,
+              !coordinator.firstLaunch,
+              showAgentPetInClosedNotch,
+              agentTaskManager.featuredAgent != nil,
+              resolveMusicSecondaryLiveActivity() == nil,
+              !isSneakPeekVisibleOnCurrentScreen,
+              !isConnectivityHUDVisible,
+              !vm.hideOnClosed,
+              !lockScreenManager.isLocked else {
+            return false
+        }
+        return true
+    }
+
     private var recordingHUDLayout: RecordingHUDLayout {
         makeRecordingHUDLayout(
             notchState: vm.notchState,
@@ -1163,13 +1181,7 @@ struct ContentView: View {
                       } else if vm.notchState == .closed && capsLockManager.isCapsLockActive && Defaults[.enableCapsLockIndicator] && !vm.hideOnClosed && !lockScreenManager.isLocked {
                           InlineHUD(type: .constant(.capsLock), value: .constant(1.0), icon: .constant(""), hoverAnimation: $isHovering, gestureProgress: $gestureProgress)
                               .transition(AnyTransition.move(edge: .trailing).combined(with: .opacity))
-                      } else if !isCurrentScreenExpansionVisible
-                                    && vm.notchState == .closed
-                                    && showAgentPetInClosedNotch
-                                    && agentTaskManager.featuredAgent != nil
-                                    && musicSecondary == nil
-                                    && !vm.hideOnClosed
-                                    && !lockScreenManager.isLocked {
+                      } else if agentPetLiveActivityVisibleOnClosedNotch {
                           AgentPetLiveActivity(isHovering: isHovering)
                               .transition(closedLiveActivitySwapTransition)
                       } else if canShowMusicDuringExpansion && musicPairingEligible {
@@ -1985,6 +1997,7 @@ struct ContentView: View {
                 !isSneakPeekVisibleOnCurrentScreen,
                 !isConnectivityHUDVisible,
                 !recordingLiveActivityVisibleOnClosedNotch,
+                !agentPetLiveActivityVisibleOnClosedNotch,
                 Defaults[.openNotchOnHover] else { return }
 
             hoverTask = Task {
@@ -1996,6 +2009,7 @@ struct ContentView: View {
                           self.isHovering,
                           !self.recordingManager.isRecording,
                           !self.recordingLiveActivityVisibleOnClosedNotch,
+                          !self.agentPetLiveActivityVisibleOnClosedNotch,
                           !self.isSneakPeekVisibleOnCurrentScreen,
                           !self.isConnectivityHUDVisible,
                           !self.coordinator.isHoverOpenSuppressed else { return }
@@ -2040,6 +2054,14 @@ struct ContentView: View {
 
         if vm.notchState == .open {
             return isMouseOverOpenNotchHitArea(location)
+        }
+
+        // 宠物悬浮展开的任务列表在刘海下方，指针移入列表时仍属于同一悬浮区域，
+        // 不能套用“闭合状态只认顶部像素”的旧规则。
+        if agentPetLiveActivityVisibleOnClosedNotch,
+           isHovering,
+           isMouseOverClosedNotchHitArea(location) {
+            return true
         }
 
         guard let screen = currentScreen,
@@ -2106,7 +2128,22 @@ struct ContentView: View {
             closedNotchSize: vm.closedNotchSize,
             effectiveClosedNotchHeight: vm.effectiveClosedNotchHeight
         )
-        let height = max(closedHeight, recordingSize?.height ?? 0) + 6
+        let agentMetrics = agentPetLiveActivityVisibleOnClosedNotch
+            ? AgentPetLiveMetrics.metrics(
+                closedNotchSize: vm.closedNotchSize,
+                effectiveClosedNotchHeight: vm.effectiveClosedNotchHeight,
+                isHovering: isHovering
+            )
+            : nil
+        let agentTaskPanelExtraHeight: CGFloat = {
+            guard isHovering, agentTaskManager.hasRunningTasks else { return 0 }
+            return AgentPetLiveMetrics.taskListGap
+                + AgentPetLiveMetrics.taskListHeight
+                + 4
+        }()
+        let height = max(closedHeight, recordingSize?.height ?? 0)
+            + agentTaskPanelExtraHeight
+            + 6
             + PinnedLyricsView.reservedHeight(isEligible: pinnedLyricsVisible,
                 availability: musicManager.lyricsAvailability, context: pinnedLyricContext)
         // The live activity's wings (album art, waveform, HUD text) reach well
@@ -2117,7 +2154,11 @@ struct ContentView: View {
         let placement = closedActivityPlacement
         let surfaceWidth = (placement == .retracted ? retractedClosedContentWidth : closedContentWidth)
             + notchHorizontalPadding * 2
-        let width = max(max(closedWidth, recordingSize?.width ?? 0) + 24, surfaceWidth)
+        let width = max(
+            max(closedWidth, recordingSize?.width ?? 0) + 24,
+            surfaceWidth,
+            (agentMetrics?.panelWidth ?? 0) + 20
+        )
         // Gathered wings move the whole surface to one side (see
         // `closedSurfaceOffset`); the hit area moves with it.
         let minX = screen.frame.midX + closedSurfaceOffset - width / 2

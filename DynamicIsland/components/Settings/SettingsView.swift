@@ -128,11 +128,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Experimental panes, marked with the same Beta badge used inside the panes.
-    var isBeta: Bool {
-        self == .downloads
-    }
-
     func highlightID(for title: String) -> String {
         "\(rawValue)-\(title)"
     }
@@ -144,16 +139,23 @@ private struct SettingsTabIcon: View {
     let tab: SettingsTab
 
     var body: some View {
-        Image(systemName: tab.systemImage)
-            .font(.system(size: 12, weight: .medium))
-            .symbolRenderingMode(.monochrome)
-            .foregroundStyle(Color.white)
-            .frame(width: 22, height: 22)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(tab.tint.gradient)
-            )
-            .accessibilityHidden(true)
+        Group {
+            if tab == .agents {
+                // 用分层神经网络节点替代爪印，和菜单名一起表达“智能体”语义。
+                AgentNetworkIcon(size: 17)
+            } else {
+                Image(systemName: tab.systemImage)
+                    .font(.system(size: 12, weight: .medium))
+                    .symbolRenderingMode(.monochrome)
+                    .foregroundStyle(Color.white)
+            }
+        }
+        .frame(width: 22, height: 22)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(tab.tint.gradient)
+        )
+        .accessibilityHidden(true)
     }
 }
 
@@ -704,10 +706,6 @@ struct SettingsView: View {
         HStack(spacing: 8) {
             SettingsTabIcon(tab: tab)
             Text(LocalizedStringKey(tab.title))
-            if tab.isBeta {
-                Spacer(minLength: 4)
-                customBadge(text: "Beta")
-            }
         }
         .padding(.vertical, 2)
     }

@@ -89,6 +89,7 @@ struct DynamicIslandHeader: View {
     /// 首页同时启用多个组件时，在刘海头部提供切换按钮。
     private func homeWidgetSwitchButton(_ widget: HomeWidget) -> some View {
         let isActive = resolvedHomeWidget() == widget
+        let glyphColor = isActive ? Color.white : Color.white.opacity(0.45)
         return Button(action: {
             withAnimation(.smooth(duration: 0.2)) {
                 Defaults[.selectedHomeWidget] = widget
@@ -98,7 +99,12 @@ struct DynamicIslandHeader: View {
                 .fill(isActive ? Color.white.opacity(0.18) : Color.black)
                 .frame(width: 30, height: 30)
                 .overlay {
-                    headerGlyph(widget.icon, color: isActive ? .white : .white.opacity(0.45))
+                    // 智能体按钮用神经网络图标，与设置侧边栏保持一致，不再用猫爪。
+                    if widget == .agentActivity {
+                        AgentNetworkIcon(size: 16, color: glyphColor)
+                    } else {
+                        headerGlyph(widget.icon, color: glyphColor)
+                    }
                 }
         }
         .buttonStyle(PlainButtonStyle())
@@ -108,7 +114,7 @@ struct DynamicIslandHeader: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
                 // With the tab bar on the left it is drawn beside the content
                 // instead, so the header keeps only its trailing controls.
                 if !enableMinimalisticUI && tabBarPosition == .top {
@@ -117,29 +123,9 @@ struct DynamicIslandHeader: View {
                         TabSelectionView()
                     }
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .opacity(vm.notchState == .closed ? 0 : 1)
-            .blur(radius: vm.notchState == .closed ? 20 : 0)
-            .animation(.smooth.delay(0.1), value: vm.notchState)
-            .zIndex(2)
-            .padding(8)
 
-            if vm.notchState == .open {
-                let spacerWidth = min(vm.closedNotchSize.width, 300)
-                Rectangle()
-                    .fill(enableMinimalisticUI ? .clear : (NSScreen.screen(named: coordinator.selectedScreen)?.safeAreaInsets.top ?? 0 > 0 ? .black : .clear))
-                    .frame(width: spacerWidth)
-                    .mask {
-                        NotchShape()
-                    }
-            }
-
-            // 30pt targets sitting 4pt apart read as one run of buttons rather
-            // than as separate ones; 8 is the gap Apple leaves between controls
-            // of this size.
-            HStack(spacing: 8) {
                 if vm.notchState == .open && !enableMinimalisticUI {
+                    // 除右上角设置按钮外，其余头部按钮统一靠左上角排列。
                     // 首页组件可同时启用，用这些按钮切换当前显示的组件。
                     if enabledHomeWidgets.count > 1 {
                         ForEach(enabledHomeWidgets) { widget in
@@ -250,7 +236,29 @@ struct DynamicIslandHeader: View {
                             )
                         }
                     }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(vm.notchState == .closed ? 0 : 1)
+            .blur(radius: vm.notchState == .closed ? 20 : 0)
+            .animation(.smooth.delay(0.1), value: vm.notchState)
+            .zIndex(2)
 
+            if vm.notchState == .open {
+                let spacerWidth = min(vm.closedNotchSize.width, 300)
+                Rectangle()
+                    .fill(enableMinimalisticUI ? .clear : (NSScreen.screen(named: coordinator.selectedScreen)?.safeAreaInsets.top ?? 0 > 0 ? .black : .clear))
+                    .frame(width: spacerWidth)
+                    .mask {
+                        NotchShape()
+                    }
+            }
+
+            // 30pt targets sitting 4pt apart read as one run of buttons rather
+            // than as separate ones; 8 is the gap Apple leaves between controls
+            // of this size.
+            HStack(spacing: 8) {
+                if vm.notchState == .open && !enableMinimalisticUI {
                     if Defaults[.settingsIconInNotch] {
                         Button(action: {
                             SettingsWindowController.shared.showWindow()

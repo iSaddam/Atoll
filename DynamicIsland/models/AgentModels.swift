@@ -18,6 +18,7 @@
 
 import Defaults
 import Foundation
+import SwiftUI
 
 /// 本地可检测的 Agent 类型。
 enum AgentKind: String, CaseIterable, Codable, Identifiable, Hashable, Defaults.Serializable {
@@ -57,6 +58,16 @@ enum AgentKind: String, CaseIterable, Codable, Identifiable, Hashable, Defaults.
         case .opencode: return 1
         case .claude: return 2
         case .other: return 3
+        }
+    }
+
+    /// 每个 Agent 固定强调色，用于宠物描边、状态点和任务数角标，区分并行运行的智能体。
+    var accentColor: Color {
+        switch self {
+        case .codex: return .cyan
+        case .opencode: return .orange
+        case .claude: return Color(red: 0.88, green: 0.43, blue: 0.24)
+        case .other: return .purple
         }
     }
 }
@@ -124,6 +135,7 @@ struct AgentTaskSnapshot: Identifiable, Equatable {
     var cpuUsage: Double
     var lastActivity: Date?
     var activeSince: Date?
+    var tasks: [AgentTaskItem] = []
 
     var id: String { kind.rawValue }
 
@@ -139,6 +151,38 @@ struct AgentTaskSnapshot: Identifiable, Equatable {
     func elapsed(at date: Date = Date()) -> TimeInterval {
         guard let activeSince else { return 0 }
         return max(0, date.timeIntervalSince(activeSince))
+    }
+
+    /// 当前真正在跑的任务/会话数；Codex 等多线程 Agent 不能按进程数计算。
+    var runningTaskCount: Int {
+        let activeTasks = tasks.filter { $0.state.isActive }.count
+        if activeTasks > 0 { return activeTasks }
+        return state.isActive ? 1 : 0
+    }
+
+    var activeTasks: [AgentTaskItem] {
+        tasks.filter { $0.state.isActive }
+    }
+}
+
+/// 单个正在运行或刚完成的会话/任务条目。
+struct AgentTaskItem: Identifiable, Equatable {
+    let id: String
+    let agentKind: AgentKind
+    let agentName: String
+    var title: String
+    var state: AgentTaskState
+    var startedAt: Date?
+    var lastActivity: Date?
+
+    var displayTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? String(localized: "Local task") : trimmed
+    }
+
+    func elapsed(at date: Date = Date()) -> TimeInterval {
+        guard let startedAt else { return 0 }
+        return max(0, date.timeIntervalSince(startedAt))
     }
 }
 
