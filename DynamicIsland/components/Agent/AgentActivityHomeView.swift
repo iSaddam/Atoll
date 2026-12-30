@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import AppKit
 import Defaults
 import SwiftUI
 
@@ -109,33 +110,47 @@ struct AgentBrandLogo: View {
 
     var body: some View {
         Group {
-            switch kind {
-            case .codex:
-                codexMark
-            case .opencode:
-                openCodeMark
-            case .claude:
-                claudeMark
-            case .other:
-                AgentNetworkIcon(size: size, color: color)
+            if let appIcon = installedAppIcon {
+                Image(nsImage: appIcon)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+            } else {
+                switch kind {
+                case .codex:
+                    codexFallbackMark
+                case .opencode:
+                    openCodeMark
+                case .claude:
+                    claudeMark
+                case .other:
+                    AgentNetworkIcon(size: size, color: color)
+                }
             }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 
-    /// 优先读取已安装 Codex 应用自身的图标，保证与系统 Dock 中看到的品牌标识一致。
-    private var codexMark: some View {
-        Group {
-            if let icon = AppIconAsNSImage(for: "com.openai.codex") {
-                Image(nsImage: icon)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
-            } else {
-                codexFallbackMark
+    /// 已安装桌面应用时直接使用其 App 图标；纯 CLI 或未安装应用时回退到品牌矢量标识。
+    private var installedAppIcon: NSImage? {
+        let bundleIDs: [String]
+        switch kind {
+        case .codex:
+            bundleIDs = ["com.openai.codex"]
+        case .opencode:
+            bundleIDs = ["ai.opencode.desktop", "com.opencode.app"]
+        case .claude:
+            bundleIDs = ["com.anthropic.claudefordesktop"]
+        case .other:
+            bundleIDs = []
+        }
+        for bundleID in bundleIDs {
+            if let icon = AppIconAsNSImage(for: bundleID) {
+                return icon
             }
         }
+        return nil
     }
 
     /// 未安装 Codex 桌面应用时的矢量兜底图标。
@@ -228,10 +243,14 @@ struct AgentBrandLogo: View {
 /// 收起态宠物悬浮列表的共用尺寸，ContentView 也用它扩大悬停命中区域。
 enum AgentPetLiveMetrics {
     static let taskListVisibleRows = 3
-    static let taskListRowHeight: CGFloat = 26
-    static let taskListRowSpacing: CGFloat = 2
-    static let taskListPadding: CGFloat = 6
-    static let taskListGap: CGFloat = 4
+    /// 悬浮任务框缩放比例，限制在 0.8–1.4 之间保证可读且不溢出。
+    static var hoverPanelScale: CGFloat {
+        CGFloat(min(max(Defaults[.agentHoverPanelScale], 0.8), 1.4))
+    }
+    static var taskListRowHeight: CGFloat { 26 * hoverPanelScale }
+    static var taskListRowSpacing: CGFloat { max(1, 2 * hoverPanelScale) }
+    static var taskListPadding: CGFloat { 6 * hoverPanelScale }
+    static var taskListGap: CGFloat { max(3, 4 * hoverPanelScale) }
     static let taskListBottomInset: CGFloat = homeContentBottomGap
 
     static var taskListHeight: CGFloat {
@@ -244,6 +263,8 @@ enum AgentPetLiveMetrics {
         let outerHeight: CGFloat
         let contentHeight: CGFloat
         let petSize: CGFloat
+        let statusFontSize: CGFloat
+        let statusDotSize: CGFloat
         let centerWidth: CGFloat
         let wingWidth: CGFloat
         let panelWidth: CGFloat
@@ -252,22 +273,41 @@ enum AgentPetLiveMetrics {
     static func metrics(
         closedNotchSize: CGSize,
         effectiveClosedNotchHeight: CGFloat,
-        isHovering: Bool
+        isHovering: Bool,
+        statusTitle: String = ""
     ) -> Metrics {
         let outerHeight = effectiveClosedNotchHeight + (isHovering ? 8 : 0)
-        let contentHeight = max(18, effectiveClosedNotchHeight - (isHovering ? 4 : 10))
-        let petSize = max(18, min(contentHeight, effectiveClosedNotchHeight - 6))
+        // 宠物基准尺寸保留上下 2pt 安全边距，用户比例限制在 0.55–1.0，避免越界或过小。
+        let contentHeight = max(18, outerHeight - 4)
+        let petScale = CGFloat(min(max(Defaults[.agentClosedNotchPetScale], 0.55), 1.0))
+        let petSize = max(12, min(contentHeight, contentHeight * petScale))
+        let statusFontSize = CGFloat(min(max(Defaults[.agentClosedNotchTextSize], 8), 14))
+        let statusDotSize = max(4, statusFontSize * 0.6)
+        let maxTextWidth = AgentTaskState.allCases
+            .map { statusTextWidth($0.title, fontSize: statusFontSize) }
+            .max() ?? 48
+        let currentTextWidth = statusTitle.isEmpty
+            ? maxTextWidth
+            : statusTextWidth(statusTitle, fontSize: statusFontSize)
+        let statusWingWidth = ceil(currentTextWidth + statusDotSize + 4 + 16)
         let centerWidth = max(96, closedNotchSize.width + (isHovering ? 8 : 0))
         // 左右翼等宽并围绕物理刘海中心对称；给宠物和 xN 角标留出空间。
-        let wingWidth = max(72, petSize + 42)
+        let wingWidth = max(72, petSize + 40, statusWingWidth)
         return Metrics(
             outerHeight: outerHeight,
             contentHeight: contentHeight,
             petSize: petSize,
+            statusFontSize: statusFontSize,
+            statusDotSize: statusDotSize,
             centerWidth: centerWidth,
             wingWidth: wingWidth,
             panelWidth: wingWidth * 2 + centerWidth
         )
+    }
+
+    private static func statusTextWidth(_ title: String, fontSize: CGFloat) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+        return ceil((title as NSString).size(withAttributes: [.font: font]).width)
     }
 }
 
@@ -552,6 +592,7 @@ private struct AgentMetricPill: View {
 
 private struct CompactAgentActivityView: View {
     let agent: AgentTaskSnapshot?
+    @Default(.agentAccentColors) private var agentAccentColors
 
     var body: some View {
         Group {
@@ -664,6 +705,7 @@ private struct AgentCardGroupHeader: View {
     let state: AgentTaskState
     let taskCount: Int
     let activeSince: Date?
+    @Default(.agentAccentColors) private var agentAccentColors
 
     var body: some View {
         let accent = kind.accentColor
@@ -705,6 +747,7 @@ private struct AgentCardGroupHeader: View {
 /// 整个卡片只有一个任务时，该 Agent 的独立框内直接展示大标题。
 private struct AgentSingleTaskBox: View {
     let agent: AgentTaskSnapshot
+    @Default(.agentAccentColors) private var agentAccentColors
 
     var body: some View {
         let accent = agent.kind.accentColor
@@ -719,14 +762,11 @@ private struct AgentSingleTaskBox: View {
             Text(agent.displayTitle)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.96))
-                .lineLimit(2)
-                .lineSpacing(2)
+                .lineLimit(1)
                 .minimumScaleFactor(0.82)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .modifier(AgentCardBoxStyle(accent: accent))
     }
 }
@@ -775,6 +815,7 @@ private struct AgentCardTaskGroupBox: View {
     let group: AgentCardTaskGroup
     let configuredRows: Int
     let minHeight: CGFloat
+    @Default(.agentAccentColors) private var agentAccentColors
 
     var body: some View {
         let accent = group.kind.accentColor
@@ -832,6 +873,7 @@ private struct AgentCardGroupTaskList: View {
 
 private struct AgentCardGroupTaskRow: View {
     let task: AgentTaskItem
+    @Default(.agentAccentColors) private var agentAccentColors
 
     var body: some View {
         HStack(spacing: 6) {
@@ -875,6 +917,7 @@ private struct AgentTaskScrollList: View {
     let visibleRows: Int
     let rowHeight: CGFloat
     let rowSpacing: CGFloat
+    let scale: CGFloat
 
     var body: some View {
         Group {
@@ -897,7 +940,7 @@ private struct AgentTaskScrollList: View {
     private func rows(_ items: [AgentTaskItem]) -> some View {
         VStack(spacing: rowSpacing) {
             ForEach(items) { task in
-                AgentTaskRow(task: task, rowHeight: rowHeight)
+                AgentTaskRow(task: task, rowHeight: rowHeight, scale: scale)
             }
         }
     }
@@ -906,21 +949,23 @@ private struct AgentTaskScrollList: View {
 private struct AgentTaskRow: View {
     let task: AgentTaskItem
     let rowHeight: CGFloat
+    let scale: CGFloat
+    @Default(.agentAccentColors) private var agentAccentColors
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 6 * scale) {
             RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                 .fill(task.agentKind.accentColor)
                 .frame(width: 3, height: max(8, rowHeight - 10))
 
             Text(verbatim: task.agentName)
-                .font(.system(size: 9.5, weight: .semibold))
+                .font(.system(size: 9.5 * scale, weight: .semibold))
                 .foregroundStyle(task.agentKind.accentColor)
                 .lineLimit(1)
-                .frame(maxWidth: 74, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
 
             Text(verbatim: task.displayTitle)
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: 10 * scale, weight: .medium))
                 .foregroundStyle(.white.opacity(0.9))
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -928,26 +973,26 @@ private struct AgentTaskRow: View {
             Spacer(minLength: 4)
 
             AgentActivityGlyph(state: task.state, tint: task.state.tint)
-                .scaleEffect(0.82)
+                .scaleEffect(0.82 * min(max(scale, 0.85), 1.2))
                 .frame(width: 10, height: 10)
 
             TimelineView(.periodic(from: .now, by: 1)) { timeline in
                 Text(verbatim: AgentTaskFormat.elapsed(
                     timeline.date.timeIntervalSince(task.startedAt ?? timeline.date)
                 ))
-                .font(.system(size: 8.5, weight: .medium, design: .rounded))
+                .font(.system(size: 8.5 * scale, weight: .medium, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.48))
             }
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 7 * scale)
         .frame(height: rowHeight)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: 7 * min(max(scale, 0.85), 1.2), style: .continuous)
                 .fill(Color.white.opacity(0.055))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: 7 * min(max(scale, 0.85), 1.2), style: .continuous)
                 .strokeBorder(task.agentKind.accentColor.opacity(0.22), lineWidth: 0.6)
         )
     }
@@ -962,7 +1007,8 @@ private struct AgentTaskListPanel: View {
             tasks: tasks,
             visibleRows: AgentPetLiveMetrics.taskListVisibleRows,
             rowHeight: AgentPetLiveMetrics.taskListRowHeight,
-            rowSpacing: AgentPetLiveMetrics.taskListRowSpacing
+            rowSpacing: AgentPetLiveMetrics.taskListRowSpacing,
+            scale: AgentPetLiveMetrics.hoverPanelScale
         )
         .padding(AgentPetLiveMetrics.taskListPadding)
         .frame(width: width)
@@ -977,6 +1023,115 @@ private struct AgentTaskListPanel: View {
     }
 }
 
+/// 设置页中的收起态与悬浮任务框实时预览，随三个尺寸滑杆即时变化。
+struct AgentClosedNotchAppearancePreview: View {
+    let kind: AgentKind
+
+    @Default(.agentClosedNotchPetScale) private var petScale
+    @Default(.agentClosedNotchTextSize) private var textSize
+    @Default(.agentHoverPanelScale) private var panelScale
+    @Default(.agentAccentColors) private var accentColors
+
+    private let sampleNotchWidth: CGFloat = 160
+    private let sampleNotchHeight: CGFloat = 32
+
+    var body: some View {
+        let previewState = AgentTaskState.working
+        let metrics = AgentPetLiveMetrics.metrics(
+            closedNotchSize: CGSize(width: sampleNotchWidth, height: 0),
+            effectiveClosedNotchHeight: sampleNotchHeight,
+            isHovering: false,
+            statusTitle: previewState.title
+        )
+        let accent = kind.accentColor
+        let panelWidth = min(320, max(220, metrics.panelWidth - 16))
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text("Live Preview")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.55))
+                Spacer(minLength: 4)
+                Text(verbatim: kind.displayName)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(accent)
+            }
+
+            // 模拟收起态刘海：左侧宠物 + x3 角标，右侧状态点与状态文字。
+            HStack(spacing: 0) {
+                HStack(spacing: 3) {
+                    AgentPetAvatarView(
+                        kind: kind,
+                        state: previewState.petState,
+                        size: metrics.petSize,
+                        fillsBox: true
+                    )
+                    .frame(width: metrics.petSize, height: metrics.petSize)
+
+                    AgentTaskCountBadge(count: 3, accent: accent)
+                }
+                .frame(width: metrics.wingWidth, height: metrics.contentHeight, alignment: .leading)
+                .padding(.leading, 8)
+
+                Rectangle()
+                    .fill(Color.black)
+                    .frame(width: metrics.centerWidth, height: metrics.contentHeight)
+
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(accent)
+                        .frame(width: metrics.statusDotSize, height: metrics.statusDotSize)
+                    Text(previewState.title)
+                        .font(.system(size: metrics.statusFontSize, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .frame(width: metrics.wingWidth, height: metrics.contentHeight, alignment: .center)
+            }
+            .frame(width: metrics.panelWidth, height: metrics.outerHeight, alignment: .center)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.black)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.6)
+            )
+            .frame(maxWidth: .infinity, alignment: .center)
+
+            // 悬浮任务框始终展开在预览中，缩放时行高、字号和内边距同步变化。
+            AgentTaskListPanel(tasks: previewTasks, width: panelWidth)
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.white.opacity(0.035))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.6)
+        )
+    }
+
+    private var previewTasks: [AgentTaskItem] {
+        let now = Date()
+        let states: [AgentTaskState] = [.working, .thinking, .working]
+        return (0..<3).map { index in
+            AgentTaskItem(
+                id: "preview-\(kind.rawValue)-\(index)",
+                agentKind: kind,
+                agentName: kind.displayName,
+                title: "\(String(localized: "Preview task")) \(index + 1)",
+                state: states[index],
+                startedAt: now.addingTimeInterval(-Double((index + 1) * 74)),
+                lastActivity: now
+            )
+        }
+    }
+}
+
 // MARK: - 收起态 Live Activity
 
 struct AgentPetLiveActivity: View {
@@ -984,33 +1139,45 @@ struct AgentPetLiveActivity: View {
 
     @EnvironmentObject private var vm: DynamicIslandViewModel
     @ObservedObject private var manager = AgentTaskManager.shared
+    @Default(.agentAccentColors) private var agentAccentColors
+    @Default(.agentClosedNotchPetScale) private var closedNotchPetScale
+    @Default(.agentClosedNotchTextSize) private var closedNotchTextSize
+    @Default(.agentHoverPanelScale) private var hoverPanelScale
 
     var body: some View {
         if let agent = manager.featuredAgent {
             let metrics = AgentPetLiveMetrics.metrics(
                 closedNotchSize: vm.closedNotchSize,
                 effectiveClosedNotchHeight: vm.effectiveClosedNotchHeight,
-                isHovering: isHovering
+                isHovering: isHovering,
+                statusTitle: agent.state.title
             )
             let runningTasks = orderedRunningTaskItems(from: manager.activeAgents)
             let showTaskPanel = isHovering && !runningTasks.isEmpty
             let accent = agent.kind.accentColor
             // 精灵图四周有透明留白，留出固定内边距让宠物图案外缘与右侧文字对齐。
-            let petOuterInset: CGFloat = 10
+            let petOuterInset: CGFloat = 8
 
             VStack(spacing: AgentPetLiveMetrics.taskListGap) {
                 HStack(spacing: 0) {
                     HStack(spacing: 3) {
                         // 宠物本身不加底板和描边，避免在刘海里出现方形边框；
                         // 多智能体改由状态点与 xN 角标的强调色区分。
-                        AgentPetAvatarView(
-                            kind: agent.kind,
-                            state: agent.state.petState,
-                            size: metrics.petSize
-                        )
-                        .frame(width: metrics.petSize, height: metrics.petSize)
+                        if agent.state == .done {
+                            AgentCompletionCheckView(color: accent, size: metrics.petSize)
+                                .frame(width: metrics.petSize, height: metrics.petSize)
+                                .id(agent.kind.rawValue)
+                        } else {
+                            AgentPetAvatarView(
+                                kind: agent.kind,
+                                state: agent.state.petState,
+                                size: metrics.petSize,
+                                fillsBox: true
+                            )
+                            .frame(width: metrics.petSize, height: metrics.petSize)
+                        }
 
-                        if agent.runningTaskCount >= 2 {
+                        if agent.state != .done && agent.runningTaskCount >= 2 {
                             AgentTaskCountBadge(
                                 count: agent.runningTaskCount,
                                 accent: accent
@@ -1032,9 +1199,9 @@ struct AgentPetLiveActivity: View {
                     HStack(spacing: 4) {
                         Circle()
                             .fill(accent)
-                            .frame(width: 6, height: 6)
+                            .frame(width: metrics.statusDotSize, height: metrics.statusDotSize)
                         Text(agent.state.title)
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(size: metrics.statusFontSize, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.88))
                             .lineLimit(1)
                             .minimumScaleFactor(0.72)
@@ -1061,6 +1228,80 @@ struct AgentPetLiveActivity: View {
             .frame(width: metrics.panelWidth)
             .padding(.bottom, showTaskPanel ? AgentPetLiveMetrics.taskListBottomInset : 0)
             .animation(.easeInOut(duration: 0.2), value: showTaskPanel)
+        }
+    }
+}
+
+/// 完成态动态打钩：只保留简洁勾形，画出后持续闪动发光。
+private struct AgentCheckmarkShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let width = rect.width
+        let height = rect.height
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + width * 0.10, y: rect.minY + height * 0.52))
+        path.addLine(to: CGPoint(x: rect.minX + width * 0.38, y: rect.minY + height * 0.78))
+        path.addLine(to: CGPoint(x: rect.minX + width * 0.90, y: rect.minY + height * 0.22))
+        return path
+    }
+}
+
+private struct AgentCompletionCheckView: View {
+    let color: Color
+    let size: CGFloat
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var checkProgress: CGFloat = 0
+    @State private var isFlashing = false
+    @State private var isVisible = false
+
+    var body: some View {
+        let strokeWidth = max(2.4, size * 0.16)
+        ZStack {
+            AgentCheckmarkShape()
+                .trim(from: 0, to: checkProgress)
+                .stroke(
+                    color,
+                    style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round)
+                )
+                .shadow(
+                    color: color.opacity(isFlashing ? 0.92 : 0.24),
+                    radius: isFlashing ? max(3, size * 0.20) : max(1, size * 0.05)
+                )
+
+            // 叠加一层白色高光，循环明暗闪动，不改动勾形轮廓。
+            AgentCheckmarkShape()
+                .trim(from: 0, to: checkProgress)
+                .stroke(
+                    Color.white.opacity(isFlashing ? 0.72 : 0.10),
+                    style: StrokeStyle(
+                        lineWidth: strokeWidth * 0.34,
+                        lineCap: .round,
+                        lineJoin: .round
+                    )
+                )
+        }
+        .frame(width: size, height: size)
+        .opacity(isFlashing ? 1.0 : 0.74)
+        .scaleEffect(isVisible ? (isFlashing ? 1.04 : 0.98) : 0.78)
+        .onAppear { startAnimation() }
+    }
+
+    private func startAnimation() {
+        if reduceMotion {
+            checkProgress = 1
+            isVisible = true
+            isFlashing = true
+            return
+        }
+        checkProgress = 0
+        isVisible = false
+        isFlashing = false
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.58)) {
+            checkProgress = 1
+            isVisible = true
+        }
+        withAnimation(.easeInOut(duration: 0.62).repeatForever(autoreverses: true).delay(0.22)) {
+            isFlashing = true
         }
     }
 }

@@ -72,7 +72,8 @@ final class AgentSessionMonitor {
     // Codex/OpenCode 只查 SQLite 且增量读取；任务往往只有几秒，10 秒缓存容易直接漏掉。
     private let fastSessionRefreshInterval: TimeInterval = 2.5
     private let activeWindow: TimeInterval = 60
-    private let codexStartedStaleWindow: TimeInterval = 180
+    /// 已开始的 Codex 任务在长时间思考（rollout 暂未追加）时保持活跃；进程退出或 task_complete 仍会立即结束。
+    private let codexStartedStaleWindow: TimeInterval = 600
     private let maxCodexScanBytes: UInt64 = 2_000_000
 
     private var metadataCache: [AgentKind: AgentMetadata] = [:]

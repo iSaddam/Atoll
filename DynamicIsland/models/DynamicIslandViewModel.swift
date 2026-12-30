@@ -280,6 +280,13 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             Defaults.publisher(.enableLyrics, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showCalendar, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showActivityMonitor, options: []).map { _ in () }.eraseToAnyPublisher(),
+            Defaults.publisher(.showActivityMonitorCPU, options: []).map { _ in () }.eraseToAnyPublisher(),
+            Defaults.publisher(.showActivityMonitorMemory, options: []).map { _ in () }.eraseToAnyPublisher(),
+            Defaults.publisher(.showActivityMonitorNetwork, options: []).map { _ in () }.eraseToAnyPublisher(),
+            Defaults.publisher(.showActivityMonitorDisk, options: []).map { _ in () }.eraseToAnyPublisher(),
+            Defaults.publisher(.showActivityMonitorGPU, options: []).map { _ in () }.eraseToAnyPublisher(),
+            Defaults.publisher(.showActivityMonitorFan, options: []).map { _ in () }.eraseToAnyPublisher(),
+            Defaults.publisher(.activityMonitorMetricOrder, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showAgentActivity, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.agentCardVisibleRows, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.selectedHomeWidget, options: []).map { _ in () }.eraseToAnyPublisher(),
@@ -294,7 +301,8 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             MusicManager.shared.$songTitle.map { _ in () }.eraseToAnyPublisher(),
             MusicManager.shared.$artistName.map { _ in () }.eraseToAnyPublisher(),
             WebcamManager.shared.$cameraAvailable.map { _ in () }.eraseToAnyPublisher(),
-            AgentTaskManager.shared.$activeAgents.map { _ in () }.eraseToAnyPublisher()
+            AgentTaskManager.shared.$activeAgents.map { _ in () }.eraseToAnyPublisher(),
+            ActivityMonitorManager.shared.$capabilities.map { _ in () }.eraseToAnyPublisher()
         )
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -315,6 +323,20 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             addShadowPadding(to: updatedTarget, isMinimalistic: false),
             animated: true,
             force: false
+        )
+    }
+
+    /// 顶部组件按钮切换后立即同步画布与窗口高度，避免内容已经换页但窗口仍沿用旧高度。
+    func syncNotchSizeAfterHomeWidgetChange() {
+        guard notchState == .open, !Defaults[.enableMinimalisticUI] else { return }
+        let updatedTarget = calculateDynamicNotchSize()
+        if notchSize != updatedTarget {
+            notchSize = updatedTarget
+        }
+        AppDelegate.shared?.ensureWindowSize(
+            addShadowPadding(to: updatedTarget, isMinimalistic: false),
+            animated: false,
+            force: true
         )
     }
 

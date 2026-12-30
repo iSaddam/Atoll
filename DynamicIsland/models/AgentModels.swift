@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import AppKit
 import Defaults
 import Foundation
 import SwiftUI
@@ -61,13 +62,171 @@ enum AgentKind: String, CaseIterable, Codable, Identifiable, Hashable, Defaults.
         }
     }
 
-    /// 每个 Agent 固定强调色，用于宠物描边、状态点和任务数角标，区分并行运行的智能体。
-    var accentColor: Color {
+    /// 每个 Agent 的内置品牌强调色；用户可在设置中覆盖。
+    var defaultAccentColor: Color {
         switch self {
         case .codex: return .cyan
         case .opencode: return .orange
         case .claude: return Color(red: 0.88, green: 0.43, blue: 0.24)
         case .other: return .purple
+        }
+    }
+
+    /// 当前生效的强调色：优先读取设置里的自定义值，回退到内置品牌色。
+    var accentColor: Color {
+        if let hex = Defaults[.agentAccentColors][rawValue],
+           let custom = Color(agentHex: hex) {
+            return custom
+        }
+        return defaultAccentColor
+    }
+}
+
+extension Color {
+    /// 从 `#RRGGBB` / `#RRGGBBAA` 创建颜色，非法输入返回 nil。
+    init?(agentHex rawHex: String) {
+        let hex = rawHex.trimmingCharacters(in: CharacterSet(charactersIn: "# ")).uppercased()
+        guard hex.count == 6 || hex.count == 8,
+              let value = UInt64(hex, radix: 16) else { return nil }
+        let red: Double
+        let green: Double
+        let blue: Double
+        let alpha: Double
+        if hex.count == 8 {
+            red = Double((value >> 24) & 0xFF) / 255
+            green = Double((value >> 16) & 0xFF) / 255
+            blue = Double((value >> 8) & 0xFF) / 255
+            alpha = Double(value & 0xFF) / 255
+        } else {
+            red = Double((value >> 16) & 0xFF) / 255
+            green = Double((value >> 8) & 0xFF) / 255
+            blue = Double(value & 0xFF) / 255
+            alpha = 1
+        }
+        self.init(.sRGB, red: red, green: green, blue: blue, opacity: alpha)
+    }
+
+    /// 转成 sRGB 的 `#RRGGBB`，供 `Defaults` 持久化颜色选择器结果。
+    var agentHexString: String? {
+        guard let color = NSColor(self).usingColorSpace(.sRGB) else { return nil }
+        let red = Int((min(max(color.redComponent, 0), 1) * 255).rounded())
+        let green = Int((min(max(color.greenComponent, 0), 1) * 255).rounded())
+        let blue = Int((min(max(color.blueComponent, 0), 1) * 255).rounded())
+        return String(format: "#%02X%02X%02X", red, green, blue)
+    }
+}
+
+/// 本机实际安装的 Agent 探测结果；用于设置页按实际安装情况展示列表。
+struct AgentInstallationSnapshot: Equatable {
+    var installedKinds: Set<AgentKind> = []
+    var otherAgentNames: [String] = []
+}
+
+enum AgentInstallationDetector {
+    private static let executableNames: [AgentKind: [String]] = [
+        .codex: ["codex"],
+        .opencode: ["opencode"],
+        .claude: ["claude", "claude-code"]
+    ]
+
+    private static let extraRelativePaths: [AgentKind: [String]] = [
+        .codex: [".local/bin/codex", ".codex/bin/codex"],
+        .opencode: [".opencode/bin/opencode"],
+        .claude: [".claude/local/claude", ".local/bin/claude"]
+    ]
+
+    private static let bundleIdentifiers: [AgentKind: [String]] = [
+        .codex: ["com.openai.codex"],
+        .opencode: ["ai.opencode.desktop", "com.opencode.app"],
+        .claude: ["com.anthropic.claudefordesktop"]
+    ]
+
+    private static let otherExecutables: [(command: String, displayName: String)] = [
+        ("aider", "Aider"),
+        ("goose", "Goose"),
+        ("gemini", "Gemini"),
+        ("dsh", "DeepSeek Harness"),
+        ("deepseek-harness", "DeepSeek Harness"),
+        ("deepseek", "DeepSeek Harness")
+    ]
+
+    @MainActor
+    static func detect() -> AgentInstallationSnapshot {
+        let directories = executableDirectories()
+        var snapshot = AgentInstallationSnapshot()
+
+        for kind in [AgentKind.codex, .opencode, .claude] {
+            let hasCommand = (executableNames[kind] ?? []).contains { name in
+                directories.contains { directory in
+                    FileManager.default.isExecutableFile(
+                        atPath: directory.appendingPathComponent(name).path
+                    )
+                }
+            }
+            let hasExtraPath = (extraRelativePaths[kind] ?? []).contains { relative in
+                FileManager.default.isExecutableFile(
+                    atPath: homeDirectory.appendingPathComponent(relative).path
+                )
+            }
+            let hasApp = (bundleIdentifiers[kind] ?? []).contains { bundleID in
+                NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil
+            }
+            if hasCommand || hasExtraPath || hasApp {
+                snapshot.installedKinds.insert(kind)
+            }
+        }
+
+        var otherNames: [String] = []
+        for executable in otherExecutables {
+            let found = directories.contains { directory in
+                FileManager.default.isExecutableFile(
+                    atPath: directory.appendingPathComponent(executable.command).path
+                )
+            } || FileManager.default.isExecutableFile(
+                atPath: homeDirectory.appendingPathComponent(".local/bin/\(executable.command)").path
+            )
+            if found, !otherNames.contains(executable.displayName) {
+                otherNames.append(executable.displayName)
+            }
+        }
+        snapshot.otherAgentNames = otherNames.sorted()
+        if !otherNames.isEmpty {
+            snapshot.installedKinds.insert(.other)
+        }
+        return snapshot
+    }
+
+    private static var homeDirectory: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+    }
+
+    private static func executableDirectories() -> [URL] {
+        var paths = [
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/opt/local/bin",
+            "/usr/bin",
+            "/bin"
+        ]
+        let home = homeDirectory
+        paths.append(contentsOf: [
+            ".local/bin",
+            ".opencode/bin",
+            ".bun/bin",
+            ".npm-global/bin",
+            ".volta/bin",
+            ".asdf/shims",
+            ".cargo/bin",
+            "bin"
+        ].map { home.appendingPathComponent($0).path })
+        if let environmentPath = ProcessInfo.processInfo.environment["PATH"] {
+            paths.append(contentsOf: environmentPath.split(separator: ":").map(String.init))
+        }
+        var seen = Set<String>()
+        return paths.compactMap { path in
+            let url = URL(fileURLWithPath: path, isDirectory: true)
+            guard seen.insert(url.standardizedFileURL.path).inserted else { return nil }
+            return url
         }
     }
 }
@@ -88,7 +247,7 @@ enum AgentDisplayMode: String, CaseIterable, Codable, Identifiable, Defaults.Ser
 }
 
 /// Agent 任务状态；idle 不在灵动岛中展示。
-enum AgentTaskState: String, Equatable {
+enum AgentTaskState: String, CaseIterable, Equatable {
     case idle
     case working
     case thinking
@@ -332,8 +491,9 @@ struct CodexMarketPet: Identifiable, Equatable, Hashable, Decodable {
             ?? container.decodeIfPresent(String.self, forKey: .ownerHandle)
             ?? ""
         tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
-        previewPath = try container.decodeIfPresent(String.self, forKey: .previewUrl)
-            ?? container.decodeIfPresent(String.self, forKey: .posterUrl)
+        // poster 是适合缩略图的正方形海报；旧数据没有 poster 时再回退到 preview 帧条。
+        previewPath = try container.decodeIfPresent(String.self, forKey: .posterUrl)
+            ?? container.decodeIfPresent(String.self, forKey: .previewUrl)
             ?? container.decodeIfPresent(String.self, forKey: .spritesheetUrl)
         downloadPath = try container.decodeIfPresent(String.self, forKey: .downloadUrl) ?? ""
         downloadCount = try container.decodeIfPresent(Int.self, forKey: .downloadCount) ?? 0

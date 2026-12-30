@@ -84,12 +84,16 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
 }
 
 extension AppDelegate {
+    /// SwiftUI 会把 `NSApp.delegate` 替换为自身的代理对象，直接强转取不到真实委托；
+    /// 这里返回初始化时记录的实例，保证窗口尺寸与命中测试始终能拿到同一个 AppDelegate。
     static var shared: AppDelegate? {
-        NSApplication.shared.delegate as? AppDelegate
+        sharedInstance ?? NSApplication.shared.delegate as? AppDelegate
     }
 }
 
 class AppDelegate: NSObject, NSApplicationDelegate {
+    private static weak var sharedInstance: AppDelegate?
+
     var windows: [NSScreen: NSWindow] = [:]
     var viewModels: [NSScreen: DynamicIslandViewModel] = [:]
     var window: NSWindow?
@@ -122,6 +126,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // 实时波形仅在播放时捕获：暂停后延迟停止的定时任务与播放状态订阅
     private var audioTapPlaybackCancellable: AnyCancellable?
     private var audioTapStopWorkItem: DispatchWorkItem?
+
+    override init() {
+        super.init()
+        Self.sharedInstance = self
+    }
 
     private func debouncedUpdateWindowSize() {
         // Cancel any existing work item
@@ -824,6 +833,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // change on one frame, so a tweened window would be the only thing
         // out of step.
         Defaults.publisher(.calendarViewMode, options: []).sink { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.updateWindowSizeForTabSwitch()
+            }
+        }.store(in: &cancellables)
+
+        // 首页组件切换同样会改变内容高度，跟随日历视图模式走无动画的即时尺寸同步。
+        Defaults.publisher(.selectedHomeWidget, options: []).sink { [weak self] _ in
             DispatchQueue.main.async {
                 self?.updateWindowSizeForTabSwitch()
             }

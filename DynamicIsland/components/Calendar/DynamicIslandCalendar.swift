@@ -579,7 +579,7 @@ struct CalendarView: View {
             if filteredEvents.isEmpty {
                 // Centre it in the space left under the header rather than
                 // hanging it off the header with all the slack below.
-                EmptyEventsView(selectedDate: selectedDate)
+                EmptyEventsView(selectedDate: selectedDate, showsWeatherScene: false)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 EventListView(events: calendarManager.events, selectedDate: selectedDate)
@@ -873,7 +873,15 @@ struct StandaloneCalendarView: View {
 
                     LazyVGrid(columns: columns, spacing: rowSpacing) {
                         ForEach(visibleDays, id: \.self) { day in
-                            dayCell(for: day, rowHeight: rowHeight)
+                            if mode == .month,
+                               !calendar.isDate(day, equalTo: displayedMonth, toGranularity: .month) {
+                                // 月视图只展示当月日期；前后月占位格保持网格与行高不变。
+                                Color.clear
+                                    .frame(maxWidth: .infinity, minHeight: rowHeight)
+                                    .accessibilityHidden(true)
+                            } else {
+                                dayCell(for: day, rowHeight: rowHeight)
+                            }
                         }
                     }
                     // Identified by mode so a change replaces the grid outright
@@ -1046,27 +1054,274 @@ struct StandaloneCalendarView: View {
     }
 }
 
+@MainActor
+private final class CalendarWeatherStore: ObservableObject {
+    static let shared = CalendarWeatherStore()
+
+    @Published private(set) var snapshot: LockScreenWeatherSnapshot?
+
+    private var lastAttempt: Date?
+    private var isLoading = false
+    private let refreshInterval: TimeInterval = 30 * 60
+
+    func loadIfNeeded() async {
+        if let lastAttempt, Date().timeIntervalSince(lastAttempt) < refreshInterval { return }
+        guard !isLoading else { return }
+        isLoading = true
+        lastAttempt = Date()
+        defer { isLoading = false }
+        if let fetched = await LockScreenWeatherManager.shared.calendarWeatherSnapshot() {
+            snapshot = fetched
+        }
+    }
+}
+
 struct EmptyEventsView: View {
     let selectedDate: Date
+    var showsWeatherScene: Bool = true
+
+    @ObservedObject private var weatherStore = CalendarWeatherStore.shared
 
     var body: some View {
-        // Explicit spacing: the default VStack gap (8pt) applied equally between
-        // the icon and both lines, which left the two labels floating apart
-        // instead of reading as one caption block under the glyph.
+        let weather = showsWeatherScene ? weatherStore.snapshot : nil
+        // Explicit spacing keeps the title and caption as one compact block.
         VStack(spacing: 0) {
-            Image(systemName: "calendar.badge.checkmark")
-                .font(.system(size: 20, weight: .regular))
-                .foregroundColor(Color(white: 0.65))
-                .padding(.bottom, 7)
-            Text(Calendar.gregorianCurrent.isDateInToday(selectedDate) ? "No events today" : "No events")
-                .font(.subheadline)
-                .foregroundColor(.white)
-            Text("Enjoy your free time!")
-                .font(.caption)
-                .foregroundColor(Color(white: 0.65))
-                .padding(.top, 1)
+            if let weather {
+                CalendarWeatherScene(snapshot: weather)
+                    .padding(.bottom, 4)
+                Text(verbatim: weather.temperatureText)
+                    .font(.system(size: 30, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText())
+                    .shadow(color: .white.opacity(0.16), radius: 8)
+                    .padding(.bottom, 6)
+                Text(Calendar.gregorianCurrent.isDateInToday(selectedDate) ? "No events today" : "No events")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                Text("Enjoy your free time!")
+                    .font(.caption)
+                    .foregroundColor(Color(white: 0.65))
+                    .padding(.top, 2)
+            } else {
+                Image(systemName: "calendar.badge.checkmark")
+                    .font(.system(size: 20, weight: .regular))
+                    .foregroundColor(Color(white: 0.65))
+                    .padding(.bottom, 7)
+                Text(Calendar.gregorianCurrent.isDateInToday(selectedDate) ? "No events today" : "No events")
+                    .font(.subheadline)
+                    .foregroundColor(.white)
+                Text("Enjoy your free time!")
+                    .font(.caption)
+                    .foregroundColor(Color(white: 0.65))
+                    .padding(.top, 1)
+            }
         }
         .multilineTextAlignment(.center)
+        .animation(.smooth(duration: 0.25), value: weather?.symbolName)
+        .task(id: showsWeatherScene) {
+            guard showsWeatherScene else { return }
+            await weatherStore.loadIfNeeded()
+        }
+    }
+}
+
+private enum CalendarWeatherKind {
+    case clear
+    case partlyCloudy
+    case cloudy
+    case rain
+    case storm
+    case snow
+    case fog
+    case wind
+}
+
+private struct CalendarWeatherVisual {
+    let kind: CalendarWeatherKind
+    let tint: Color
+    let glow: Color
+
+    init(symbolName: String) {
+        let symbol = symbolName.lowercased()
+        if symbol.contains("bolt") {
+            kind = .storm
+            tint = Color(red: 0.70, green: 0.62, blue: 1.0)
+            glow = Color(red: 0.36, green: 0.42, blue: 0.96)
+        } else if symbol.contains("snow") || symbol.contains("sleet") || symbol.contains("hail") {
+            kind = .snow
+            tint = Color(red: 0.72, green: 0.90, blue: 1.0)
+            glow = Color(red: 0.36, green: 0.72, blue: 0.98)
+        } else if symbol.contains("rain") || symbol.contains("drizzle") {
+            kind = .rain
+            tint = Color(red: 0.42, green: 0.76, blue: 1.0)
+            glow = Color(red: 0.24, green: 0.55, blue: 0.96)
+        } else if symbol.contains("fog") || symbol.contains("smoke") || symbol.contains("haze") || symbol.contains("dust") {
+            kind = .fog
+            tint = Color(white: 0.76)
+            glow = Color(red: 0.42, green: 0.66, blue: 0.72)
+        } else if symbol.contains("wind") || symbol.contains("tornado") {
+            kind = .wind
+            tint = Color(red: 0.56, green: 0.88, blue: 0.82)
+            glow = Color(red: 0.30, green: 0.74, blue: 0.68)
+        } else if symbol.contains("moon") || symbol.contains("stars") {
+            kind = .clear
+            tint = Color(red: 0.88, green: 0.90, blue: 1.0)
+            glow = Color(red: 0.42, green: 0.48, blue: 0.96)
+        } else if symbol.contains("sun.max") {
+            kind = .clear
+            tint = Color(red: 1.0, green: 0.82, blue: 0.38)
+            glow = Color(red: 1.0, green: 0.64, blue: 0.22)
+        } else if symbol.contains("cloud.sun") || symbol.contains("cloud.moon") {
+            kind = .partlyCloudy
+            tint = Color(red: 0.78, green: 0.90, blue: 1.0)
+            glow = Color(red: 0.42, green: 0.66, blue: 0.96)
+        } else {
+            kind = .cloudy
+            tint = Color(red: 0.78, green: 0.84, blue: 0.92)
+            glow = Color(red: 0.44, green: 0.56, blue: 0.74)
+        }
+    }
+}
+
+private struct CalendarWeatherScene: View {
+    let snapshot: LockScreenWeatherSnapshot
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let visual = CalendarWeatherVisual(symbolName: snapshot.symbolName)
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion)) { timeline in
+            let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
+            ZStack {
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [visual.glow.opacity(0.34), visual.glow.opacity(0.10), .clear],
+                            center: .center,
+                            startRadius: 4,
+                            endRadius: 74
+                        )
+                    )
+                    .frame(width: 152, height: 152)
+                    .scaleEffect(1 + CGFloat(sin(time * 1.3) * 0.04))
+
+                Ellipse()
+                    .fill(Color.black.opacity(0.42))
+                    .frame(width: 78, height: 13)
+                    .blur(radius: 5)
+                    .offset(y: 48)
+
+                Canvas { context, size in
+                    drawWeatherParticles(&context, size: size, time: time, visual: visual)
+                }
+
+                Image(systemName: snapshot.symbolName)
+                    .font(.system(size: 62, weight: .medium))
+                    .symbolRenderingMode(.multicolor)
+                    .shadow(color: visual.glow.opacity(0.38), radius: 14)
+                    .offset(y: -3 + CGFloat(sin(time * 1.5) * 2.5))
+            }
+            .frame(width: 164, height: 138)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            Image(systemName: "calendar.badge.checkmark")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.84))
+                .frame(width: 27, height: 27)
+                .background(Circle().fill(Color.white.opacity(0.10)))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6))
+                .offset(x: -12, y: -6)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func drawWeatherParticles(
+        _ context: inout GraphicsContext,
+        size: CGSize,
+        time: TimeInterval,
+        visual: CalendarWeatherVisual
+    ) {
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        switch visual.kind {
+        case .rain, .storm:
+            let count = 10
+            for index in 0..<count {
+                let seed = Double(index) / Double(count)
+                let phase = (time * 0.62 + seed).truncatingRemainder(dividingBy: 1)
+                let x = size.width * (0.16 + 0.68 * seed)
+                    + CGFloat(sin(time * 0.7 + seed * 8)) * 3
+                    - CGFloat(phase) * 4
+                let y = size.height * (0.18 + 0.74 * phase)
+                var path = Path()
+                path.move(to: CGPoint(x: x, y: y))
+                path.addLine(to: CGPoint(x: x - 3, y: y + 10))
+                let alpha = 0.16 + 0.44 * max(0, sin(.pi * phase))
+                context.stroke(
+                    path,
+                    with: .color(visual.tint.opacity(alpha)),
+                    style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
+                )
+            }
+        case .snow:
+            let count = 12
+            for index in 0..<count {
+                let seed = Double(index) / Double(count)
+                let phase = (time * 0.16 + seed).truncatingRemainder(dividingBy: 1)
+                let x = size.width * (0.13 + 0.74 * seed)
+                    + CGFloat(sin(time * 1.2 + seed * 9)) * 4
+                let y = size.height * (0.12 + 0.80 * phase)
+                let radius: CGFloat = 1.3 + CGFloat(0.7 * max(0, sin(.pi * phase)))
+                let alpha = 0.22 + 0.48 * max(0, sin(.pi * phase))
+                context.fill(
+                    Path(ellipseIn: CGRect(
+                        x: x - radius,
+                        y: y - radius,
+                        width: radius * 2,
+                        height: radius * 2
+                    )),
+                    with: .color(visual.tint.opacity(alpha))
+                )
+            }
+        case .fog, .wind:
+            let count = 5
+            let speed = visual.kind == .wind ? 0.42 : 0.22
+            for index in 0..<count {
+                let seed = Double(index) / Double(count)
+                let phase = (time * speed + seed).truncatingRemainder(dividingBy: 1)
+                let y = size.height * (0.20 + 0.15 * Double(index))
+                let x = size.width * (0.0 + 0.60 * phase)
+                var path = Path()
+                path.move(to: CGPoint(x: x, y: y))
+                path.addLine(to: CGPoint(x: x + 30, y: y))
+                context.stroke(
+                    path,
+                    with: .color(visual.tint.opacity(0.18 + 0.18 * CGFloat(sin(.pi * phase)))),
+                    style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
+                )
+            }
+        case .clear:
+            let count = 8
+            for index in 0..<count {
+                let seed = Double(index) / Double(count)
+                let angle = seed * .pi * 2 + time * 0.14
+                let radius = min(size.width, size.height) * 0.40
+                    + CGFloat(sin(time * 1.6 + seed * 7) * 3)
+                let point = CGPoint(
+                    x: center.x + CGFloat(cos(angle)) * radius,
+                    y: center.y + CGFloat(sin(angle)) * radius * 0.8
+                )
+                let alpha = 0.22 + 0.26 * (0.5 + 0.5 * sin(time * 2 + seed * 6))
+                context.fill(
+                    Path(ellipseIn: CGRect(x: point.x - 1.2, y: point.y - 1.2, width: 2.4, height: 2.4)),
+                    with: .color(visual.tint.opacity(alpha))
+                )
+            }
+        case .partlyCloudy, .cloudy:
+            let drift = CGFloat(sin(time * 0.8)) * 6
+            let rect = CGRect(x: center.x - 39 + drift, y: center.y + 22, width: 78, height: 20)
+            context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(0.045)))
+        }
     }
 }
 

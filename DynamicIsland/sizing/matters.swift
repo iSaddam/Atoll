@@ -222,8 +222,80 @@ let homeContentBottomGap: CGFloat = 20
 
 /// 6 rows at ~27pt plus the title row, weekday row and the notch's own chrome.
 let calendarFullMonthNotchHeight: CGFloat = 311
-/// 首页活动监视器的完整高度：按两行指标卡片的实际高度加统一底部留白计算。
-let activityMonitorNotchHeight: CGFloat = 202 + homeContentBottomGap
+/// 单张活动监视器卡片的固定高度：标题 16 + 图表 22 + 副标题 11 + 间距与内边距。
+let activityMetricCardHeight: CGFloat = 67
+let activityMonitorGridSpacing: CGFloat = 8
+/// 首页活动监视器除卡片网格外的固定占用（顶栏、标题行、内边距；按原两行 222pt 标定）。
+private let activityMonitorChromeHeight: CGFloat = 60
+
+/// 规范化后的活动监视器模块顺序，自动补齐旧版本缺少的模块。
+@MainActor
+func normalizedActivityMetricOrder() -> [ActivityMetricKind] {
+    var ordered: [ActivityMetricKind] = []
+    var seen = Set<ActivityMetricKind>()
+    for raw in Defaults[.activityMonitorMetricOrder] {
+        guard let kind = ActivityMetricKind(rawValue: raw), seen.insert(kind).inserted else { continue }
+        ordered.append(kind)
+    }
+    for kind in ActivityMetricKind.allCases where seen.insert(kind).inserted {
+        ordered.append(kind)
+    }
+    return ordered
+}
+
+/// 某个模块当前是否启用且受本机传感器支持。
+@MainActor
+func isActivityMetricEnabled(_ kind: ActivityMetricKind) -> Bool {
+    let enabled: Bool
+    switch kind {
+    case .cpu: enabled = Defaults[.showActivityMonitorCPU]
+    case .memory: enabled = Defaults[.showActivityMonitorMemory]
+    case .network: enabled = Defaults[.showActivityMonitorNetwork]
+    case .disk: enabled = Defaults[.showActivityMonitorDisk]
+    case .gpu: enabled = Defaults[.showActivityMonitorGPU]
+    case .fan: enabled = Defaults[.showActivityMonitorFan]
+    }
+    guard enabled else { return false }
+    let capabilities = ActivityMonitorManager.shared.capabilities
+    switch kind {
+    case .gpu: return capabilities.supportsGPU
+    case .fan: return capabilities.supportsFan
+    default: return true
+    }
+}
+
+/// 当前实际展示的活动监视器模块（按用户排序）。
+@MainActor
+func orderedActivityMetricKinds() -> [ActivityMetricKind] {
+    normalizedActivityMetricOrder().filter { isActivityMetricEnabled($0) }
+}
+
+/// 卡片网格列数：4 个模块用 2×2，其余 3 个以内按数量铺满，5/6 个用 3 列。
+func activityMonitorGridColumnCount(for metricCount: Int) -> Int {
+    switch metricCount {
+    case 0: return 1
+    case 1, 2: return metricCount
+    case 4: return 2
+    default: return min(3, metricCount)
+    }
+}
+
+func activityMonitorGridRowCount(for metricCount: Int) -> Int {
+    guard metricCount > 0 else { return 0 }
+    let columns = activityMonitorGridColumnCount(for: metricCount)
+    return (metricCount + columns - 1) / columns
+}
+
+/// 首页活动监视器高度随可见模块数量与网格行数自适应。
+@MainActor
+var activityMonitorNotchHeight: CGFloat {
+    let metricCount = orderedActivityMetricKinds().count
+    guard metricCount > 0 else { return 200 }
+    let rows = activityMonitorGridRowCount(for: metricCount)
+    let gridHeight = CGFloat(rows) * activityMetricCardHeight
+        + CGFloat(max(0, rows - 1)) * activityMonitorGridSpacing
+    return activityMonitorChromeHeight + gridHeight + homeContentBottomGap
+}
 
 /// 智能体卡片任务列表可选显示行数范围。
 let agentCardRowRange = 1...5
@@ -249,8 +321,8 @@ func agentCardGroupBoxHeight(visibleRows: Int) -> CGFloat {
 /// 多 Agent 按两列分组排列；卡片高度取每行最高分组框之和，并在任务不足时收紧。
 func agentCardHeight(forGroups groups: [AgentCardTaskGroup], configuredRows: Int) -> CGFloat {
     let totalTasks = groups.reduce(0) { $0 + $1.tasks.count }
-    // 单任务框 80pt + 卡片内边距 12pt；底部保留无边框的本地/进程/CPU 一行。
-    guard totalTasks > 1 else { return 92 + 8 + 20 + 24 }
+    // 单任务框：标题区 20 + 间距 6 + 单行标题 22 + 卡片内边距 12 = 60pt。
+    guard totalTasks > 1 else { return 60 + 8 + 20 + 24 }
 
     let boxes = groups.map {
         agentCardGroupBoxHeight(

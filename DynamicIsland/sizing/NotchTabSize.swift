@@ -59,7 +59,8 @@ func notchTabContentSize(
                 // `notchState`.
                 size.height = max(size.height, Defaults[.calendarViewMode].notchHeight)
             } else if standaloneActivityMonitorActive() {
-                size.height = max(size.height, activityMonitorNotchHeight)
+                // 活动监视器高度随可见模块数量自适应，模块少时也收紧底部留白。
+                size.height = activityMonitorNotchHeight
             } else if standaloneAgentActivityActive() {
                 // 智能体卡片高度会随任务数变化，可能低于默认 200pt；直接采用计算值以收紧底部空白。
                 size.height = agentActivityNotchHeight

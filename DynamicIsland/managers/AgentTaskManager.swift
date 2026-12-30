@@ -717,6 +717,8 @@ final class AgentTaskManager: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     private var lastStates: [AgentKind: AgentTaskState] = [:]
+    /// 活跃态之间的候选状态计数，连续命中多次才真正切换，避免采样抖动造成宠物闪烁。
+    private var pendingActiveStates: [AgentKind: (state: AgentTaskState, count: Int)] = [:]
     private var activeSince: [AgentKind: Date] = [:]
     private var doneUntil: [AgentKind: Date] = [:]
     private var taskFirstSeen: [String: Date] = [:]
@@ -726,7 +728,8 @@ final class AgentTaskManager: ObservableObject {
     private var rotationTask: Task<Void, Never>?
 
     private let pollInterval: TimeInterval = 3.0
-    private let doneDisplayDuration: TimeInterval = 6.0
+    private let activeStateSwitchPolls = 2
+    private let doneDisplayDuration: TimeInterval = 8.0
     private let rotationInterval: TimeInterval = 3.5
 
     private init() {
@@ -809,6 +812,7 @@ final class AgentTaskManager: ObservableObject {
             activeAgents = []
             featuredAgent = nil
             lastStates.removeAll()
+            pendingActiveStates.removeAll()
             activeSince.removeAll()
             doneUntil.removeAll()
             taskFirstSeen.removeAll()
@@ -843,38 +847,54 @@ final class AgentTaskManager: ObservableObject {
         for kind in AgentKind.allCases {
             guard let result = resultsByKind[kind] else { continue }
             let previousState = lastStates[kind] ?? .idle
-            let processPresent = result.processCount > 0
             let activityAge = result.latestActivity.map { max(now.timeIntervalSince($0), 0) } ?? .infinity
-            let cpuActive = result.cpuUsage >= 0.8
+            let hasActiveTasks = !result.tasks.isEmpty
 
-            var state: AgentTaskState
+            var candidateState: AgentTaskState
             if disabledKinds.contains(kind.rawValue) {
-                state = .idle
-            } else if processPresent {
-                if activityAge <= 15 || cpuActive {
-                    state = .working
-                } else if activityAge <= 180 || (result.cpuUsage >= 0.15 && activityAge <= 600) {
-                    state = .thinking
-                } else if previousState.isActive {
-                    state = .done
-                    doneUntil[kind] = now.addingTimeInterval(doneDisplayDuration)
-                } else if let until = doneUntil[kind], until > now {
-                    state = .done
+                candidateState = .idle
+            } else if hasActiveTasks {
+                // 有明确活跃会话时始终属于工作/思考；只有文件活动或明显高 CPU 才算工作，
+                // 其余保持思考，不再因进程 CPU 小幅波动在两种动作间来回跳变。
+                if activityAge <= 15 || result.cpuUsage >= 12.0 {
+                    candidateState = .working
                 } else {
-                    state = .idle
+                    candidateState = .thinking
                 }
             } else if previousState.isActive {
-                state = .done
-                doneUntil[kind] = now.addingTimeInterval(doneDisplayDuration)
+                candidateState = .done
             } else if let until = doneUntil[kind], until > now {
-                state = .done
+                candidateState = .done
             } else {
-                state = .idle
+                candidateState = .idle
+            }
+
+            // 只要上一状态是活跃态，切换（工作↔思考或进入完成）都要连续两次采样一致，
+            // 避免瞬时采样抖动造成宠物动作行跳变闪烁或提前消失。
+            let state: AgentTaskState
+            if previousState.isActive, previousState != candidateState {
+                let previousPending = pendingActiveStates[kind]
+                let count = (previousPending?.state == candidateState ? (previousPending?.count ?? 0) : 0) + 1
+                if count >= activeStateSwitchPolls {
+                    pendingActiveStates[kind] = nil
+                    state = candidateState
+                } else {
+                    pendingActiveStates[kind] = (candidateState, count)
+                    state = previousState
+                }
+            } else {
+                pendingActiveStates[kind] = nil
+                state = candidateState
             }
 
             if state.isActive {
+                doneUntil[kind] = nil
                 if activeSince[kind] == nil {
                     activeSince[kind] = now
+                }
+            } else if state == .done {
+                if doneUntil[kind] == nil {
+                    doneUntil[kind] = now.addingTimeInterval(doneDisplayDuration)
                 }
             } else if state == .idle {
                 activeSince[kind] = nil
@@ -889,7 +909,7 @@ final class AgentTaskManager: ObservableObject {
                 let sourceTasks: [AgentTaskProbeItem]
                 if state.isActive {
                     sourceTasks = result.tasks.isEmpty
-                        ? [
+                        ? (lastActiveTaskItems[kind] ?? [
                             AgentTaskProbeItem(
                                 id: "\(kind.rawValue):process",
                                 agentName: result.name,
@@ -897,7 +917,7 @@ final class AgentTaskManager: ObservableObject {
                                 startedAt: activeSince[kind],
                                 lastActivity: result.latestActivity
                             )
-                        ]
+                        ])
                         : result.tasks
                     lastActiveTaskItems[kind] = sourceTasks
                 } else {

@@ -830,6 +830,7 @@ final class CodexPetFrameCache {
     }
 
     private let cache = NSCache<NSString, ImageBox>()
+    private let trimCache = NSCache<NSString, NSValue>()
 
     private init() {
         cache.countLimit = 3
@@ -860,6 +861,42 @@ final class CodexPetFrameCache {
 
     func frame(for asset: CodexPetAsset, state: AgentPetState, index: Int) -> CGImage? {
         guard let sheet = sheetImage(for: asset) else { return nil }
+        guard let rect = Self.frameRect(for: asset, state: state, index: index, sheet: sheet) else {
+            return nil
+        }
+        return sheet.cropping(to: rect)
+    }
+
+    /// 返回裁掉整行动画透明边距后的帧；同一动作共用裁切框，避免逐帧抖动。
+    func trimmedFrame(for asset: CodexPetAsset, state: AgentPetState, index: Int) -> CGImage? {
+        guard let sheet = sheetImage(for: asset) else { return nil }
+        let key = "\(asset.spritesheetURL.path)#\(state.rawValue)#\(sheet.width)x\(sheet.height)" as NSString
+        let unitRect: CGRect
+        if let cached = trimCache.object(forKey: key) {
+            unitRect = cached.rectValue
+        } else {
+            unitRect = Self.visibleUnitRect(for: asset, state: state, sheet: sheet)
+            trimCache.setObject(NSValue(rect: unitRect), forKey: key)
+        }
+        guard let raw = Self.frameRect(for: asset, state: state, index: index, sheet: sheet) else {
+            return nil
+        }
+        let cropRect = CGRect(
+            x: raw.minX + unitRect.minX * raw.width,
+            y: raw.minY + unitRect.minY * raw.height,
+            width: max(1, unitRect.width * raw.width),
+            height: max(1, unitRect.height * raw.height)
+        ).integral.intersection(raw)
+        guard !cropRect.isNull, !cropRect.isEmpty else { return sheet.cropping(to: raw) }
+        return sheet.cropping(to: cropRect)
+    }
+
+    private static func frameRect(
+        for asset: CodexPetAsset,
+        state: AgentPetState,
+        index: Int,
+        sheet: CGImage
+    ) -> CGRect? {
         let row = asset.row(for: state)
         let frameCount = asset.frameCount(for: state)
         let column = max(0, min(index, frameCount - 1)) % max(frameCount, 1)
@@ -871,21 +908,73 @@ final class CodexPetFrameCache {
         let x1 = floor(CGFloat(column + 1) * width / columns)
         let y0 = floor(CGFloat(row) * height / rows)
         let y1 = floor(CGFloat(row + 1) * height / rows)
-        let rect = CGRect(
+        return CGRect(
             x: x0,
             y: y0,
             width: max(1, x1 - x0),
             height: max(1, y1 - y0)
         ).integral
-        return sheet.cropping(to: rect)
+    }
+
+    /// 采样整行动画帧的可见像素并集，得到稳定的透明边裁切范围（单位坐标）。
+    private static func visibleUnitRect(
+        for asset: CodexPetAsset,
+        state: AgentPetState,
+        sheet: CGImage
+    ) -> CGRect {
+        let grid = 64
+        var union = CGRect.null
+        for index in 0..<asset.frameCount(for: state) {
+            guard let rect = frameRect(for: asset, state: state, index: index, sheet: sheet),
+                  let cell = sheet.cropping(to: rect) else { continue }
+            var pixels = [UInt8](repeating: 0, count: grid * grid * 4)
+            guard let context = CGContext(
+                data: &pixels,
+                width: grid,
+                height: grid,
+                bitsPerComponent: 8,
+                bytesPerRow: grid * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { continue }
+            context.interpolationQuality = .low
+            context.draw(cell, in: CGRect(x: 0, y: 0, width: grid, height: grid))
+            var minX = grid
+            var minY = grid
+            var maxX = -1
+            var maxY = -1
+            for y in 0..<grid {
+                for x in 0..<grid where pixels[(y * grid + x) * 4 + 3] > 8 {
+                    minX = min(minX, x)
+                    minY = min(minY, y)
+                    maxX = max(maxX, x)
+                    maxY = max(maxY, y)
+                }
+            }
+            guard maxX >= minX, maxY >= minY else { continue }
+            let visible = CGRect(
+                x: CGFloat(minX) / CGFloat(grid),
+                y: CGFloat(minY) / CGFloat(grid),
+                width: CGFloat(maxX - minX + 1) / CGFloat(grid),
+                height: CGFloat(maxY - minY + 1) / CGFloat(grid)
+            )
+            union = union.isNull ? visible : union.union(visible)
+        }
+        guard !union.isNull else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
+        // 外扩一个采样格，避免裁掉边缘抗锯齿像素。
+        let pad = 1.0 / CGFloat(grid)
+        return union.insetBy(dx: -pad, dy: -pad)
+            .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
     }
 
     func invalidate(url: URL) {
         cache.removeObject(forKey: url.path as NSString)
+        trimCache.removeAllObjects()
     }
 
     func invalidateAll() {
         cache.removeAllObjects()
+        trimCache.removeAllObjects()
     }
 }
 

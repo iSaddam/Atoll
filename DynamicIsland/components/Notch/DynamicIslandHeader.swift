@@ -94,6 +94,7 @@ struct DynamicIslandHeader: View {
             withAnimation(.smooth(duration: 0.2)) {
                 Defaults[.selectedHomeWidget] = widget
             }
+            vm.syncNotchSizeAfterHomeWidgetChange()
         }) {
             Capsule()
                 .fill(isActive ? Color.white.opacity(0.18) : Color.black)

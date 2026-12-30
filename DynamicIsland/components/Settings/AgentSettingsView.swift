@@ -27,6 +27,12 @@ struct AgentSettings: View {
     @Default(.agentCardVisibleRows) private var cardVisibleRows
     @Default(.disabledAgentKinds) private var disabledAgentKinds
     @Default(.agentPetAssignments) private var assignments
+    @Default(.agentAccentColors) private var agentAccentColors
+    @Default(.agentClosedNotchPetScale) private var closedNotchPetScale
+    @Default(.agentClosedNotchTextSize) private var closedNotchTextSize
+    @Default(.agentHoverPanelScale) private var hoverPanelScale
+    @Default(.removedAgentKinds) private var removedAgentKinds
+    @Default(.addedAgentKinds) private var addedAgentKinds
 
     @ObservedObject private var manager = AgentTaskManager.shared
     @ObservedObject private var petStore = AgentPetStore.shared
@@ -37,6 +43,8 @@ struct AgentSettings: View {
     @State private var marketSort: CodexMarketSort = .newest
     @State private var didLoadMarket = false
     @State private var installError: String?
+    @State private var installedKinds: Set<AgentKind> = []
+    @State private var installedOtherNames: [String] = []
 
     private let marketSiteURL = URL(string: "https://codex-pets.net/")!
 
@@ -47,6 +55,7 @@ struct AgentSettings: View {
     var body: some View {
         Form {
             monitoringSection
+            closedNotchAppearanceSection
             localAgentsSection
             codexPetSection
             installedPetsSection
@@ -56,6 +65,7 @@ struct AgentSettings: View {
         .task {
             petStore.reload()
             manager.refresh()
+            refreshInstalledAgents()
             guard !didLoadMarket else { return }
             didLoadMarket = true
             await petStore.loadMarketPets(query: marketQuery, sort: marketSort, reset: true)
@@ -70,6 +80,53 @@ struct AgentSettings: View {
             Button("OK", role: .cancel) { installError = nil }
         } message: {
             Text(installError ?? "")
+        }
+    }
+
+    private var closedNotchAppearanceSection: some View {
+        Section {
+            AgentClosedNotchAppearancePreview(kind: selectedAgent)
+                .padding(.vertical, 2)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Closed notch pet size")
+                    Spacer(minLength: 8)
+                    Text(verbatim: "\(Int((closedNotchPetScale * 100).rounded()))%")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Slider(value: $closedNotchPetScale, in: 0.55...1.0, step: 0.05)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Closed notch status text size")
+                    Spacer(minLength: 8)
+                    Text(verbatim: String(format: "%.1f pt", closedNotchTextSize))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Slider(value: $closedNotchTextSize, in: 8...14, step: 0.5)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Hover task panel size")
+                    Spacer(minLength: 8)
+                    Text(verbatim: "\(Int((hoverPanelScale * 100).rounded()))%")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Slider(value: $hoverPanelScale, in: 0.8...1.4, step: 0.05)
+            }
+
+            Text("Sizes are limited so the pet stays inside the notch and the status and task text remain readable.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text("Closed Notch Appearance")
         }
     }
 
@@ -125,12 +182,110 @@ struct AgentSettings: View {
     private var localAgentsSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(AgentKind.allCases) { kind in
-                    agentRow(for: kind)
+                if visibleAgentKinds.isEmpty {
+                    Text("No local agents detected. Use Add Agent to show one manually.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    ForEach(visibleAgentKinds) { kind in
+                        agentRow(for: kind)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Menu {
+                        ForEach(addableAgentKinds) { kind in
+                            Button {
+                                addAgent(kind)
+                            } label: {
+                                Text(verbatim: addAgentLabel(for: kind))
+                            }
+                        }
+                        if addableAgentKinds.isEmpty {
+                            Text("All agents are already shown")
+                        }
+                        Divider()
+                        Button {
+                            refreshInstalledAgents()
+                        } label: {
+                            Label("Rescan Installed Agents", systemImage: "arrow.clockwise")
+                        }
+                    } label: {
+                        Label("Add Agent", systemImage: "plus.circle")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        refreshInstalledAgents()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .buttonStyle(.borderless)
+                    .help(Text("Rescan Installed Agents"))
+                    .accessibilityLabel(Text("Rescan Installed Agents"))
                 }
             }
         } header: {
             Text("Local Agents")
+        }
+    }
+
+    private var visibleAgentKinds: [AgentKind] {
+        let removed = Set(removedAgentKinds)
+        let added = Set(addedAgentKinds)
+        return AgentKind.allCases.filter { kind in
+            if removed.contains(kind.rawValue) { return false }
+            if added.contains(kind.rawValue) { return true }
+            return installedKinds.contains(kind)
+        }
+    }
+
+    private var addableAgentKinds: [AgentKind] {
+        AgentKind.allCases.filter { !visibleAgentKinds.contains($0) }
+    }
+
+    private func addAgentLabel(for kind: AgentKind) -> String {
+        kind.displayName
+    }
+
+    private func refreshInstalledAgents() {
+        let snapshot = AgentInstallationDetector.detect()
+        installedKinds = snapshot.installedKinds
+        installedOtherNames = snapshot.otherAgentNames
+        if !visibleAgentKinds.contains(selectedAgent), let first = visibleAgentKinds.first {
+            selectedAgent = first
+        }
+    }
+
+    private func addAgent(_ kind: AgentKind) {
+        removedAgentKinds.removeAll { $0 == kind.rawValue }
+        var added = Set(addedAgentKinds)
+        added.insert(kind.rawValue)
+        addedAgentKinds = Array(added)
+        var disabled = Set(disabledAgentKinds)
+        disabled.remove(kind.rawValue)
+        disabledAgentKinds = Array(disabled)
+        selectedAgent = kind
+    }
+
+    private func removeAgent(_ kind: AgentKind) {
+        var added = Set(addedAgentKinds)
+        added.remove(kind.rawValue)
+        addedAgentKinds = Array(added)
+        var removed = Set(removedAgentKinds)
+        removed.insert(kind.rawValue)
+        removedAgentKinds = Array(removed)
+        var disabled = Set(disabledAgentKinds)
+        disabled.insert(kind.rawValue)
+        disabledAgentKinds = Array(disabled)
+        if selectedAgent == kind, let first = visibleAgentKinds.first {
+            selectedAgent = first
         }
     }
 
@@ -392,6 +547,12 @@ struct AgentSettings: View {
 
             Spacer(minLength: 6)
 
+            ColorPicker("", selection: agentAccentBinding(for: kind), supportsOpacity: false)
+                .labelsHidden()
+                .frame(width: 26)
+                .help(Text("Accent color"))
+                .accessibilityLabel(Text(verbatim: "\(kind.displayName) \(String(localized: "Accent color"))"))
+
             Menu {
                 Button("Follow Codex pet") {
                     assignments[kind.rawValue] = AgentPetSelection.followCodex
@@ -429,6 +590,18 @@ struct AgentSettings: View {
                 .controlSize(.small)
                 .disabled(!enableMonitoring)
                 .accessibilityLabel(Text(verbatim: "\(kind.displayName) \(String(localized: "Enabled"))"))
+
+            Button {
+                removeAgent(kind)
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, height: 18)
+            }
+            .buttonStyle(.plain)
+            .help(Text("Remove from Local Agents"))
+            .accessibilityLabel(Text(verbatim: "\(kind.displayName) \(String(localized: "Remove"))"))
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 7)
@@ -631,6 +804,19 @@ struct AgentSettings: View {
         kind.accentColor
     }
 
+    private func agentAccentBinding(for kind: AgentKind) -> Binding<Color> {
+        Binding(
+            get: { kind.accentColor },
+            set: { newColor in
+                var updated = agentAccentColors
+                if let hex = newColor.agentHexString {
+                    updated[kind.rawValue] = hex
+                    agentAccentColors = updated
+                }
+            }
+        )
+    }
+
     private func currentPetLabel(for kind: AgentKind) -> String {
         let petID = effectivePetID(for: kind)
         if petID == AgentPetSelection.followCodex {
@@ -646,6 +832,10 @@ struct AgentSettings: View {
     }
 
     private func statusText(for kind: AgentKind, isAgentEnabled: Bool) -> String {
+        let isInstalled = kind == .other ? !installedOtherNames.isEmpty : installedKinds.contains(kind)
+        if !isInstalled {
+            return String(localized: "Not installed")
+        }
         guard enableMonitoring else { return String(localized: "Monitoring is off") }
         guard isAgentEnabled else { return String(localized: "Monitoring disabled") }
         if let snapshot = manager.snapshot(for: kind), snapshot.state != .idle {
@@ -655,7 +845,9 @@ struct AgentSettings: View {
             return snapshot.state.title + processText
         }
         if kind == .other {
-            return String(localized: "Auto-detects Aider, Goose and Gemini")
+            return installedOtherNames.isEmpty
+                ? String(localized: "Not running")
+                : "\(String(localized: "Installed")) · \(installedOtherNames.joined(separator: " · "))"
         }
         return String(localized: "Not running")
     }

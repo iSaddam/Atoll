@@ -252,6 +252,51 @@ enum ActivityFanUnit: String, CaseIterable, Codable, Defaults.Serializable, Iden
     }
 }
 
+/// 活动监视器的可配置模块；声明顺序即首次显示时的默认顺序。
+enum ActivityMetricKind: String, CaseIterable, Codable, Defaults.Serializable, Identifiable {
+    case cpu
+    case memory
+    case network
+    case disk
+    case gpu
+    case fan
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .cpu: return String(localized: "CPU")
+        case .memory: return String(localized: "Memory")
+        case .network: return String(localized: "Network")
+        case .disk: return String(localized: "Disk")
+        case .gpu: return String(localized: "GPU")
+        case .fan: return String(localized: "Fan")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .cpu: return "cpu"
+        case .memory: return "memorychip"
+        case .network: return "network"
+        case .disk: return "internaldrive"
+        case .gpu: return "memorychip.fill"
+        case .fan: return "fanblades.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .cpu: return .blue
+        case .memory: return .green
+        case .network: return .orange
+        case .disk: return .cyan
+        case .gpu: return .teal
+        case .fan: return .yellow
+        }
+    }
+}
+
 enum CalendarSelectionState: Codable, Defaults.Serializable {
     case all
     case selected(Set<String>)
@@ -842,6 +887,11 @@ extension Defaults.Keys {
     static let showActivityMonitorDisk = Key<Bool>("showActivityMonitorDisk", default: true)
     static let showActivityMonitorGPU = Key<Bool>("showActivityMonitorGPU", default: true)
     static let showActivityMonitorFan = Key<Bool>("showActivityMonitorFan", default: true)
+    /// 活动监视器卡片的排列顺序；缺失项按默认顺序补齐，兼容旧版本。
+    static let activityMonitorMetricOrder = Key<[String]>(
+        "activityMonitorMetricOrder",
+        default: ActivityMetricKind.allCases.map(\.rawValue)
+    )
     static let showActivityMonitorTemperature = Key<Bool>("showActivityMonitorTemperature", default: true)
     static let activityMonitorTemperatureUnit = Key<ActivityTemperatureUnit>(
         "activityMonitorTemperatureUnit",
@@ -867,6 +917,18 @@ extension Defaults.Keys {
     static let disabledAgentKinds = Key<[String]>("disabledAgentKinds", default: [])
     static let agentDisplayMode = Key<AgentDisplayMode>("agentDisplayMode", default: .priority)
     static let agentPetAssignments = Key<[String: String]>("agentPetAssignments", default: [:])
+    /// 各 Agent 的自定义强调色（十六进制 RGBA）；缺省时使用内置品牌色。
+    static let agentAccentColors = Key<[String: String]>("agentAccentColors", default: [:])
+    /// 收起态宠物的显示比例（相对安全高度上限），范围 0.55–1.0。
+    static let agentClosedNotchPetScale = Key<Double>("agentClosedNotchPetScale", default: 1.0)
+    /// 收起态右侧状态文字字号，范围 8–14pt。
+    static let agentClosedNotchTextSize = Key<Double>("agentClosedNotchTextSize", default: 10.0)
+    /// 悬浮任务框整体缩放比例，范围 0.8–1.4。
+    static let agentHoverPanelScale = Key<Double>("agentHoverPanelScale", default: 1.0)
+    /// 用户在本地 Agent 列表中手动删除的 Agent（仍可通过添加菜单恢复）。
+    static let removedAgentKinds = Key<[String]>("removedAgentKinds", default: [])
+    /// 用户手动添加到本地 Agent 列表的 Agent（即使本机未检测到安装也保留入口）。
+    static let addedAgentKinds = Key<[String]>("addedAgentKinds", default: [])
     static let calendarViewMode = Key<CalendarViewMode>("calendarViewMode", default: .week)
     static let showCalendarDatePicker = Key<Bool>("showCalendarDatePicker", default: true)
     static let showLunarCalendar = Key<Bool>(

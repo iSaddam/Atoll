@@ -621,6 +621,17 @@ final class ActivityMonitorManager: ObservableObject {
         }
     }
 
+    /// 结束指定进程；拒绝 PID 0/1 与 Atoll 自身，返回是否已成功发送终止信号。
+    @discardableResult
+    func terminateProcess(_ process: ActivityProcess) -> Bool {
+        guard process.pid > 1, process.pid != getpid() else { return false }
+        guard kill(process.pid, SIGTERM) == 0 else { return false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.refreshProcesses()
+        }
+        return true
+    }
+
     private nonisolated static func readProcesses() -> [ActivityProcess] {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/ps")

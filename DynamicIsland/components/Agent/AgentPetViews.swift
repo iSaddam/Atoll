@@ -27,6 +27,8 @@ struct AgentPetAvatarView: View {
     let state: AgentPetState
     let size: CGFloat
     var animated: Bool = true
+    /// 收起态宠物需要去掉精灵图透明留白后填满可用高度。
+    var fillsBox: Bool = false
 
     @ObservedObject private var store = AgentPetStore.shared
     @Default(.agentPetAssignments) private var assignments
@@ -39,8 +41,14 @@ struct AgentPetAvatarView: View {
         Group {
             switch source {
             case .codex(let asset):
-                AgentCodexPetView(asset: asset, state: state, animated: animated)
-                    .id("\(asset.id)-\(state.rawValue)")
+                AgentCodexPetView(
+                    asset: asset,
+                    state: state,
+                    animated: animated,
+                    trimsTransparentMargins: fillsBox
+                )
+                // 保持状态切换时的视图身份稳定，只重置动画起点，避免重建导致闪烁。
+                .id(asset.id)
             case .unavailable:
                 AgentPetUnavailableView(kind: kind, size: size)
             }
@@ -67,6 +75,7 @@ private struct AgentCodexPetView: View {
     let asset: CodexPetAsset
     let state: AgentPetState
     let animated: Bool
+    var trimsTransparentMargins: Bool = false
 
     @State private var startDate = Date()
 
@@ -98,7 +107,10 @@ private struct AgentCodexPetView: View {
 
     @ViewBuilder
     private func frameImage(at index: Int) -> some View {
-        if let frame = CodexPetFrameCache.shared.frame(for: asset, state: state, index: index) {
+        let frame = trimsTransparentMargins
+            ? CodexPetFrameCache.shared.trimmedFrame(for: asset, state: state, index: index)
+            : CodexPetFrameCache.shared.frame(for: asset, state: state, index: index)
+        if let frame {
             Image(decorative: frame, scale: 1, orientation: .up)
                 .resizable()
                 .interpolation(.high)
@@ -240,6 +252,16 @@ final class PetRemoteImageCache {
 
     private static func downsampledImage(data: Data, maxPixelSize: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        // codex-pets.net 的 preview.webp 是横向动作帧条；先裁出左侧首帧，避免被压缩成一条细线。
+        if let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let width = properties[kCGImagePropertyPixelWidth] as? Int,
+           let height = properties[kCGImagePropertyPixelHeight] as? Int,
+           height > 0,
+           width >= height * 3,
+           let fullImage = CGImageSourceCreateImageAtIndex(source, 0, nil),
+           let firstFrame = fullImage.cropping(to: CGRect(x: 0, y: 0, width: height, height: height)) {
+            return resizedImage(firstFrame, maxPixelSize: maxPixelSize)
+        }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
@@ -247,5 +269,23 @@ final class PetRemoteImageCache {
             kCGImageSourceShouldCacheImmediately: true
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    private static func resizedImage(_ image: CGImage, maxPixelSize: Int) -> CGImage? {
+        let sourceSide = max(image.width, image.height)
+        let side = min(maxPixelSize, sourceSide)
+        guard side > 0, side < sourceSide else { return image }
+        guard let context = CGContext(
+            data: nil,
+            width: side,
+            height: side,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        return context.makeImage()
     }
 }

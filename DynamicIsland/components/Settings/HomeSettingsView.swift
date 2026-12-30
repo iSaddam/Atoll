@@ -194,6 +194,17 @@ struct HomeSettings: View {
         .onChange(of: showActivityMonitor) { _, isEnabled in
             if isEnabled {
                 monitorManager.refreshSensorCapabilities()
+                // 所有模块都被删除后重新打开活动监视器时，恢复 CPU 与内存两个基础模块。
+                let hasAnyMetric = showActivityMonitorCPU
+                    || showActivityMonitorMemory
+                    || showActivityMonitorNetwork
+                    || showActivityMonitorDisk
+                    || showActivityMonitorGPU
+                    || showActivityMonitorFan
+                if !hasAnyMetric {
+                    showActivityMonitorCPU = true
+                    showActivityMonitorMemory = true
+                }
             }
         }
     }

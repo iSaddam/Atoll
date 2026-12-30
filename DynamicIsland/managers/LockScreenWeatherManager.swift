@@ -30,6 +30,7 @@ final class LockScreenWeatherManager: ObservableObject {
     private let provider = LockScreenWeatherProvider()
     private let locationProvider = LockScreenWeatherLocationProvider()
     private var lastFetchDate: Date?
+    private var calendarWeatherLastFetch: Date?
     private var latestWeatherPayload: LockScreenWeatherSnapshot?
     private var cancellables = Set<AnyCancellable>()
 
@@ -138,6 +139,42 @@ final class LockScreenWeatherManager: ObservableObject {
 
     func hideWeatherWidget() {
         LockScreenWeatherPanelManager.shared.hide()
+    }
+
+    /// 日历无日程区域使用的轻量天气：复用现有天气源，按需刷新且不主动弹定位授权。
+    func calendarWeatherSnapshot(force: Bool = false) async -> LockScreenWeatherSnapshot? {
+        if !force, let snapshot, snapshot.showsWeather,
+           let lastFetchDate, Date().timeIntervalSince(lastFetchDate) < 1800 {
+            return snapshot
+        }
+        if !force, let calendarWeatherLastFetch,
+           Date().timeIntervalSince(calendarWeatherLastFetch) < 1800,
+           let latestWeatherPayload {
+            return makeSnapshot(from: latestWeatherPayload)
+        }
+
+        let customLocation: CLLocation?
+        if let custom = Self.customLocation {
+            customLocation = CLLocation(latitude: custom.latitude, longitude: custom.longitude)
+        } else {
+            customLocation = nil
+        }
+
+        do {
+            let payload: LockScreenWeatherSnapshot
+            do {
+                payload = try await provider.fetchSnapshot(location: customLocation)
+            } catch {
+                guard customLocation == nil else { throw error }
+                // QWeather 等需要坐标的源在未授权定位时回退到 IP 天气，避免为了空日程提示权限。
+                payload = try await provider.fetchSnapshot(location: nil, source: .wttr)
+            }
+            latestWeatherPayload = payload
+            calendarWeatherLastFetch = Date()
+            return makeSnapshot(from: payload)
+        } catch {
+            return nil
+        }
     }
 
     @discardableResult
@@ -853,7 +890,7 @@ private actor LockScreenWeatherProvider {
             locationSuffix = ""
         }
 
-        let query = "?format=j1&aqi=yes"
+        let query = "?format=j1"
         let urlString = locationSuffix.isEmpty ? "https://wttr.in/\(query)" : "https://wttr.in/\(locationSuffix)\(query)"
 
         guard let url = URL(string: urlString) else {

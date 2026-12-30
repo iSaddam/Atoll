@@ -77,6 +77,9 @@ struct ContentView: View {
     @Default(.enableScreenRecordingDetection) var enableScreenRecordingDetection
     @Default(.showRecordingIndicator) var showRecordingIndicator
     @Default(.showAgentPetInClosedNotch) var showAgentPetInClosedNotch
+    @Default(.agentClosedNotchPetScale) var agentClosedNotchPetScale
+    @Default(.agentClosedNotchTextSize) var agentClosedNotchTextSize
+    @Default(.agentHoverPanelScale) var agentHoverPanelScale
     @Default(.recordingHoverStyle) var recordingHoverStyle
     @Default(.recordingControlMode) var recordingControlMode
     @Default(.enableCapsLockIndicator) var enableCapsLockIndicator
@@ -2146,7 +2149,8 @@ struct ContentView: View {
             ? AgentPetLiveMetrics.metrics(
                 closedNotchSize: vm.closedNotchSize,
                 effectiveClosedNotchHeight: vm.effectiveClosedNotchHeight,
-                isHovering: isHovering
+                isHovering: isHovering,
+                statusTitle: agentTaskManager.featuredAgent?.state.title ?? ""
             )
             : nil
         let agentTaskPanelExtraHeight: CGFloat = {

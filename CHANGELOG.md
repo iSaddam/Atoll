@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Activity Monitor:** Added GPU utilization and VRAM, fan speed (RPM or percentage) and CPU/GPU temperature monitoring with per-card switches, configurable units, optional history graphs and a selectable history window. Unsupported sensors are hidden automatically and only enabled cards are sampled.
 - **Agents:** Added local Agent task monitoring for Codex, OpenCode, Claude Code and other CLI agents. A mini pet live activity appears in the closed notch while a task is active, and an Agent Activity Home widget shows task title, elapsed time, CPU usage and active state. Pets now follow Codex's selected avatar or packages installed from codex-pets.net; generated placeholder pets and Lottie presets were removed. Monitoring stays local and reads no conversation content.
 - **Agents:** The pet now shows an `xN` badge when an agent has multiple running sessions/tasks, and hovering the closed-notch pet opens an auto-scrolling task list instead of the full notch; clicking still opens the full notch. The Home agent card shows the same scrolling list in a popover when hovering its pet.
+- **Agents:** Settings → Agents now has closed-notch appearance controls for pet size, status text size and hover task panel size, with bounded ranges so content stays inside the notch and remains legible.
+- **Agents:** The closed-notch appearance settings include a live preview of the pet, status text and hover task panel so size changes are visible immediately.
+- **Agents:** The local Agent list follows the Agents actually installed on this Mac, with manual Add Agent and remove controls plus a Rescan Installed Agents action.
+- **Activity Monitor:** Process popovers can end a selected process from the list after confirmation, while refusing PID 0/1 and Atoll itself.
 - **Updates:** Check for Updates now reads the appcast feeds from this repository (`iSaddam/Atoll`) instead of the upstream Atoll feed.
 - **Lyrics:** With the Apple Music media source, timed lyrics saved on the track itself are used first, and plain ones when no online source has lyrics. (#958)
 - **Lyrics:** The Sweep highlight follows each word's real timing when the lyrics have it (NetEase fallback or enhanced LRC tags) instead of estimating it from word length. (#959)
@@ -23,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Activity Monitor:** Removed the load average from the header and expanded the Home card grid to fit up to six configurable metrics (CPU, memory, network, disk, GPU and fan).
+- **Activity Monitor:** Metric cards can now be dragged to reorder, deleted from the card corner or toggle menu, and the grid and notch height adapt to the visible module count; removing every module also removes the Activity Monitor switch button from the notch header.
+- **Activity Monitor:** Clicking the CPU or Memory card now opens only that metric's process ranking instead of a combined popover with a sort switcher.
+- **Agents:** Each agent's accent color is now configurable in Settings → Agents, and the closed-notch pet trims sprite transparency and fills the available notch height. Agent names in the hover task list now sit directly beside their task titles instead of leaving a fixed column gap.
+- **Calendar:** The month grid now shows only dates in the displayed month, leaving surrounding-month cells empty while preserving the row layout.
 - **Onboarding:** The welcome flow is redesigned as a native macOS setup: it shows what Atoll does, explains each permission before asking (each can be skipped), lets you pick the standard or minimalistic layout, and has Back and Continue buttons with a progress indicator.
 - **Media:** The floating media controls now share the notch's shape, with curved top edges and small bottom corners, and flow out of the top of the screen like a drop of liquid, then pull back in when they hide. With Reduce Motion on, they fade instead.
 - **Settings:** The Settings window looks and reads more like System Settings, with matching sidebar icons, tidier grouping and sentence-case section headings.
@@ -32,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Agents:** Reduced monitoring overhead by refreshing task metadata every 10 seconds while keeping the 3-second process scan, skipping directory scans for absent agents, caching parsed session titles by file mtime/size, and tail-reading Codex rollout logs incrementally.
 - **Agents:** Redesigned the Agent Activity home card with a clearer identity/status row, two-line task title and compact metrics. Attachment-template titles such as `# Files mentioned by the user` now fall back to Codex's clean thread name or request text.
 - **Agents:** The standalone Agent Activity card now uses per-agent grouped task boxes with brand marks, auto-scrolling task lists, and a configurable 1–5 rows-per-agent limit in Settings whose height adapts to the current task count. Codex card headers use the installed Codex app icon instead of a hand-drawn approximation, with a vector fallback when the app is unavailable.
+- **Agents:** Agent brand marks now use the installed desktop app icon for Codex, OpenCode and Claude when available, falling back to bundled vector marks for CLI-only installations.
 - **Agents:** The closed-notch task hover panel and the standalone Calendar, Activity Monitor and Agent Activity views now keep the same bottom gap from the notch edge instead of touching the bottom or leaving a large black band.
 - **Localization:** More of Atoll shows up in French: status and error messages, menu titles and several labels that were always in English now go through the string catalog, with French text for them and for strings added since #935. (#976)
 - **Calendar:** The date picker offers the week and the month; the 3-day view is gone. Chinese dates no longer carry the "日" suffix, and Sunday is shown as "天".
@@ -54,7 +63,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Media:** Removed the TIDAL and Cider music sources along with their controllers, settings sections, bundled logos and tests.
 
 ### Fixed
+- **Agents:** Single-task agent cards now size their box to the header, one-line title and card padding instead of leaving a large empty gap below the title.
+- **Agents:** codex-pets.net market rows now load the square poster image, and fall back to cropping the first frame of the wide `preview.webp` strip, so pet thumbnails render instead of collapsing to a thin line.
+- **Calendar:** Empty calendar days now show a lightweight animated weather scene with the current temperature when weather data is available, while keeping the original compact empty state when it is not.
+- **Calendar:** The empty-day weather scene in the standalone calendar is larger and now presents the temperature as a prominent hero value above the no-events message.
+- **Notch:** Switching the Home widget from the top-left button now immediately resyncs the notch and window height, so the selected month calendar, Activity Monitor or Agent Activity view is no longer clipped by the previous widget's height.
 - **Agents:** Completed pets no longer vanish after a moment. Sprite action rows are now measured on a downsampled grid so trailing transparent frames are no longer counted as animation frames.
+- **Agents:** The pet no longer flickers while an agent is thinking: working/thinking transitions require two consecutive consistent polls and no longer rebuild the pet view identity.
+- **Agents:** Completed closed-notch activities now show a simple animated flashing checkmark instead of abruptly dropping the pet, and the hover list keeps its last active task while a finished session is being confirmed.
 - **Agents:** Codex and OpenCode session metadata now refreshes on each 3-second poll instead of sharing the 10-second cache used by file-scanning agents, so short OpenCode tasks do not get skipped.
 - **Agents:** The closed-notch pet hover list now collapses without overshooting below the physical notch, the empty Agent Activity state uses the neural-network icon instead of a paw, and switching Home widgets fades in place so no blank strip flashes at the top of the notch.
 - **Lyrics:** Lyrics are found on NetEase Cloud Music again. Its search had started answering in an encrypted form, and searches that carried its cookie returned popular songs instead of the track, so every NetEase lookup came back empty. (#964)
