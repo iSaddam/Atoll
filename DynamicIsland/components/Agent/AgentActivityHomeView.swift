@@ -251,7 +251,7 @@ enum AgentPetLiveMetrics {
     static var taskListRowSpacing: CGFloat { max(1, 2 * hoverPanelScale) }
     static var taskListPadding: CGFloat { 6 * hoverPanelScale }
     static var taskListGap: CGFloat { max(3, 4 * hoverPanelScale) }
-    static let taskListBottomInset: CGFloat = homeContentBottomGap
+    static let taskListBottomInset: CGFloat = closedNotchTaskListBottomGap
 
     static var taskListHeight: CGFloat {
         CGFloat(taskListVisibleRows) * taskListRowHeight
@@ -321,6 +321,7 @@ private func taskStateOrder(_ state: AgentTaskState) -> Int {
 }
 
 /// 汇总所有正在运行的智能体的具体任务，按状态、Agent 优先级和最近活动排序。
+@MainActor
 private func orderedRunningTaskItems(from agents: [AgentTaskSnapshot]) -> [AgentTaskItem] {
     agents
         .filter { $0.state.isActive }
@@ -331,7 +332,9 @@ private func orderedRunningTaskItems(from agents: [AgentTaskSnapshot]) -> [Agent
             if lhs.kind.priority != rhs.kind.priority {
                 return lhs.kind.priority < rhs.kind.priority
             }
-            return (lhs.lastActivity ?? .distantPast) > (rhs.lastActivity ?? .distantPast)
+            let lhsActivity = AgentLiveMetricsStore.shared.lastActivity(for: lhs.kind) ?? .distantPast
+            let rhsActivity = AgentLiveMetricsStore.shared.lastActivity(for: rhs.kind) ?? .distantPast
+            return lhsActivity > rhsActivity
         }
         .flatMap { snapshot in
             snapshot.tasks
@@ -346,13 +349,12 @@ struct AgentCardTaskGroup: Identifiable {
     let name: String
     let state: AgentTaskState
     let activeSince: Date?
-    let processCount: Int
-    let cpuUsage: Double
     let tasks: [AgentTaskItem]
 
     var id: String { kind.rawValue }
 }
 
+@MainActor
 func orderedAgentTaskGroups(from agents: [AgentTaskSnapshot]) -> [AgentCardTaskGroup] {
     agents
         .filter { $0.state.isActive }
@@ -363,7 +365,9 @@ func orderedAgentTaskGroups(from agents: [AgentTaskSnapshot]) -> [AgentCardTaskG
             if lhs.kind.priority != rhs.kind.priority {
                 return lhs.kind.priority < rhs.kind.priority
             }
-            return (lhs.lastActivity ?? .distantPast) > (rhs.lastActivity ?? .distantPast)
+            let lhsActivity = AgentLiveMetricsStore.shared.lastActivity(for: lhs.kind) ?? .distantPast
+            let rhsActivity = AgentLiveMetricsStore.shared.lastActivity(for: rhs.kind) ?? .distantPast
+            return lhsActivity > rhsActivity
         }
         .compactMap { snapshot in
             let tasks = snapshot.tasks
@@ -375,8 +379,6 @@ func orderedAgentTaskGroups(from agents: [AgentTaskSnapshot]) -> [AgentCardTaskG
                 name: snapshot.name,
                 state: snapshot.state,
                 activeSince: snapshot.activeSince,
-                processCount: snapshot.processCount,
-                cpuUsage: snapshot.cpuUsage,
                 tasks: tasks
             )
         }
@@ -408,6 +410,7 @@ private struct StandaloneAgentActivityView: View {
     let agent: AgentTaskSnapshot?
     let taskGroups: [AgentCardTaskGroup]
     @Default(.agentCardVisibleRows) private var visibleRows
+    @ObservedObject private var liveMetrics = AgentLiveMetricsStore.shared
 
     var body: some View {
         Group {
@@ -425,11 +428,11 @@ private struct StandaloneAgentActivityView: View {
         let totalTaskCount = taskGroups.reduce(0) { $0 + $1.tasks.count }
         let showsTaskList = totalTaskCount > 1
         let totalProcesses = showsTaskList
-            ? taskGroups.reduce(0) { $0 + $1.processCount }
-            : agent.processCount
+            ? taskGroups.reduce(0) { $0 + liveMetrics.metrics(for: $1.kind).processCount }
+            : liveMetrics.metrics(for: agent.kind).processCount
         let totalCPU = showsTaskList
-            ? taskGroups.reduce(0.0) { $0 + $1.cpuUsage }
-            : agent.cpuUsage
+            ? taskGroups.reduce(0.0) { $0 + liveMetrics.metrics(for: $1.kind).cpuUsage }
+            : liveMetrics.metrics(for: agent.kind).cpuUsage
         let viewHeight = agentCardHeight(forGroups: taskGroups, configuredRows: configuredRows)
         return VStack(alignment: .leading, spacing: 0) {
             if showsTaskList {
@@ -521,20 +524,11 @@ private struct AgentActivityGlyph: View {
     let state: AgentTaskState
     let tint: Color
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
         Group {
             switch state {
             case .working:
-                if reduceMotion {
-                    bars(phase: 0)
-                } else {
-                    TimelineView(.periodic(from: .now, by: 0.2)) { timeline in
-                        let phase = Int(timeline.date.timeIntervalSinceReferenceDate * 5) % 3
-                        bars(phase: phase)
-                    }
-                }
+                AgentWorkingBars(tint: tint)
             case .thinking:
                 Image(systemName: "ellipsis")
                     .font(.system(size: 9, weight: .bold))
@@ -551,19 +545,41 @@ private struct AgentActivityGlyph: View {
         }
         .frame(width: 10, height: 10)
     }
+}
 
-    private func bars(phase: Int) -> some View {
-        let heights: [[CGFloat]] = [
-            [4, 9, 6],
-            [7, 4, 9],
-            [9, 6, 4]
-        ]
-        return HStack(alignment: .center, spacing: 2) {
+private struct AgentWorkingBars: View {
+    let tint: Color
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var animating = false
+
+    private let dimmedScales: [CGFloat] = [0.48, 1.0, 0.68]
+    private let raisedScales: [CGFloat] = [1.0, 0.48, 0.78]
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 2) {
             ForEach(0..<3, id: \.self) { index in
                 Capsule()
                     .fill(tint)
-                    .frame(width: 2.2, height: heights[phase][index])
+                    .frame(width: 2.2, height: 9)
+                    .scaleEffect(
+                        y: reduceMotion ? dimmedScales[index] : (animating ? raisedScales[index] : dimmedScales[index]),
+                        anchor: .center
+                    )
+                    .animation(
+                        reduceMotion
+                            ? nil
+                            : .easeInOut(duration: 0.52)
+                                .repeatForever(autoreverses: true)
+                                .delay(Double(index) * 0.12),
+                        value: animating
+                    )
             }
+        }
+        .frame(width: 10, height: 10)
+        .onAppear { animating = !reduceMotion }
+        .onChange(of: reduceMotion) { _, reduced in
+            animating = !reduced
         }
     }
 }
@@ -1125,8 +1141,7 @@ struct AgentClosedNotchAppearancePreview: View {
                 agentName: kind.displayName,
                 title: "\(String(localized: "Preview task")) \(index + 1)",
                 state: states[index],
-                startedAt: now.addingTimeInterval(-Double((index + 1) * 74)),
-                lastActivity: now
+                startedAt: now.addingTimeInterval(-Double((index + 1) * 74))
             )
         }
     }
@@ -1143,6 +1158,8 @@ struct AgentPetLiveActivity: View {
     @Default(.agentClosedNotchPetScale) private var closedNotchPetScale
     @Default(.agentClosedNotchTextSize) private var closedNotchTextSize
     @Default(.agentHoverPanelScale) private var hoverPanelScale
+    @Default(.agentCompletionCheckScale) private var completionCheckScale
+    @Default(.agentCompletionAnimation) private var completionAnimation
 
     var body: some View {
         if let agent = manager.featuredAgent {
@@ -1155,6 +1172,8 @@ struct AgentPetLiveActivity: View {
             let runningTasks = orderedRunningTaskItems(from: manager.activeAgents)
             let showTaskPanel = isHovering && !runningTasks.isEmpty
             let accent = agent.kind.accentColor
+            let clampedCheckScale = CGFloat(min(max(completionCheckScale, 0.4), 1.0))
+            let completionSize = max(10, min(metrics.contentHeight, metrics.contentHeight * clampedCheckScale))
             // 精灵图四周有透明留白，留出固定内边距让宠物图案外缘与右侧文字对齐。
             let petOuterInset: CGFloat = 8
 
@@ -1164,9 +1183,14 @@ struct AgentPetLiveActivity: View {
                         // 宠物本身不加底板和描边，避免在刘海里出现方形边框；
                         // 多智能体改由状态点与 xN 角标的强调色区分。
                         if agent.state == .done {
-                            AgentCompletionCheckView(color: accent, size: metrics.petSize)
+                            AgentCompletionCheckView(
+                                color: accent,
+                                size: completionSize,
+                                animation: completionAnimation,
+                                replayID: agent.kind.rawValue
+                            )
                                 .frame(width: metrics.petSize, height: metrics.petSize)
-                                .id(agent.kind.rawValue)
+                                .id("\(agent.kind.rawValue)-\(completionAnimation.rawValue)")
                         } else {
                             AgentPetAvatarView(
                                 kind: agent.kind,
@@ -1232,7 +1256,7 @@ struct AgentPetLiveActivity: View {
     }
 }
 
-/// 完成态动态打钩：只保留简洁勾形，画出后持续闪动发光。
+/// 完成态打钩：只保留简洁勾形，提供多种原生动画。
 private struct AgentCheckmarkShape: Shape {
     func path(in rect: CGRect) -> Path {
         let width = rect.width
@@ -1245,18 +1269,26 @@ private struct AgentCheckmarkShape: Shape {
     }
 }
 
-private struct AgentCompletionCheckView: View {
+struct AgentCompletionCheckView: View {
     let color: Color
     let size: CGFloat
+    var animation: AgentCompletionAnimation = .flash
+    var replayID: String = ""
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var checkProgress: CGFloat = 0
     @State private var isFlashing = false
     @State private var isVisible = false
+    @State private var checkScale: CGFloat = 0.82
+    @State private var sparkleProgress: CGFloat = 0
 
     var body: some View {
         let strokeWidth = max(2.4, size * 0.16)
         ZStack {
+            if animation == .sparkle, !reduceMotion {
+                sparkles
+            }
+
             AgentCheckmarkShape()
                 .trim(from: 0, to: checkProgress)
                 .stroke(
@@ -1268,11 +1300,11 @@ private struct AgentCompletionCheckView: View {
                     radius: isFlashing ? max(3, size * 0.20) : max(1, size * 0.05)
                 )
 
-            // 叠加一层白色高光，循环明暗闪动，不改动勾形轮廓。
+            // 叠加一层白色高光，闪动模式下循环明暗变化，不改动勾形轮廓。
             AgentCheckmarkShape()
                 .trim(from: 0, to: checkProgress)
                 .stroke(
-                    Color.white.opacity(isFlashing ? 0.72 : 0.10),
+                    Color.white.opacity(isFlashing ? 0.72 : (animation == .draw ? 0.26 : 0.10)),
                     style: StrokeStyle(
                         lineWidth: strokeWidth * 0.34,
                         lineCap: .round,
@@ -1281,27 +1313,123 @@ private struct AgentCompletionCheckView: View {
                 )
         }
         .frame(width: size, height: size)
-        .opacity(isFlashing ? 1.0 : 0.74)
-        .scaleEffect(isVisible ? (isFlashing ? 1.04 : 0.98) : 0.78)
+        .opacity(isVisible ? (isFlashing ? 1.0 : 0.86) : 0)
+        .scaleEffect(checkScale)
         .onAppear { startAnimation() }
+        .onChange(of: animation) { _, _ in startAnimation() }
+        .onChange(of: replayID) { _, _ in startAnimation() }
+    }
+
+    private var sparkles: some View {
+        ForEach(0..<6, id: \.self) { index in
+            let angle = Double(index) * .pi / 3 + .pi / 6
+            let distance = size * (0.28 + 0.24 * sparkleProgress)
+            Image(systemName: "sparkle")
+                .font(.system(size: max(4, size * 0.17), weight: .bold))
+                .foregroundStyle(color)
+                .offset(
+                    x: CGFloat(cos(angle)) * distance,
+                    y: CGFloat(sin(angle)) * distance
+                )
+                .scaleEffect(0.45 + 0.55 * sparkleProgress)
+                .opacity(max(0, 1 - sparkleProgress))
+        }
     }
 
     private func startAnimation() {
         if reduceMotion {
             checkProgress = 1
             isVisible = true
-            isFlashing = true
+            isFlashing = false
+            checkScale = 1
+            sparkleProgress = 1
             return
         }
+
         checkProgress = 0
         isVisible = false
         isFlashing = false
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.58)) {
+        sparkleProgress = 0
+        checkScale = animation == .bounce ? 0.42 : 0.82
+
+        switch animation {
+        case .flash:
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.58)) {
+                checkProgress = 1
+                isVisible = true
+                checkScale = 1
+            }
+            withAnimation(.easeInOut(duration: 0.62).repeatForever(autoreverses: true).delay(0.22)) {
+                isFlashing = true
+            }
+        case .bounce:
             checkProgress = 1
-            isVisible = true
+            withAnimation(.spring(response: 0.52, dampingFraction: 0.38)) {
+                isVisible = true
+                checkScale = 1
+            }
+        case .draw:
+            withAnimation(.easeOut(duration: 0.16)) {
+                isVisible = true
+                checkScale = 1
+            }
+            withAnimation(.easeInOut(duration: 0.52)) {
+                checkProgress = 1
+            }
+        case .sparkle:
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.56)) {
+                checkProgress = 1
+                isVisible = true
+                checkScale = 1
+            }
+            withAnimation(.easeOut(duration: 0.85).delay(0.08)) {
+                sparkleProgress = 1
+            }
         }
-        withAnimation(.easeInOut(duration: 0.62).repeatForever(autoreverses: true).delay(0.22)) {
-            isFlashing = true
+    }
+}
+
+/// 设置页完成动画预览；只渲染当前选中的样式，点击按钮可重播。
+struct AgentCompletionAnimationPreview: View {
+    let kind: AgentKind
+
+    @Default(.agentCompletionCheckScale) private var checkScale
+    @Default(.agentCompletionAnimation) private var animation
+    @State private var replayToken = 0
+
+    var body: some View {
+        let accent = kind.accentColor
+        let previewSize = max(12, 44 * CGFloat(min(max(checkScale, 0.4), 1.0)))
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.black)
+                AgentCompletionCheckView(
+                    color: accent,
+                    size: previewSize,
+                    animation: animation,
+                    replayID: "preview-\(replayToken)"
+                )
+            }
+            .frame(width: 58, height: 58)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.6)
+            )
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Completion check preview")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text(animation.title)
+                    .font(.caption)
+                    .foregroundStyle(accent)
+            }
+            Spacer(minLength: 8)
+            Button("Replay") {
+                replayToken &+= 1
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
         }
     }
 }

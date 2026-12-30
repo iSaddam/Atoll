@@ -727,7 +727,10 @@ final class AgentTaskManager: ObservableObject {
     private var rotationKinds: [AgentKind] = []
     private var rotationTask: Task<Void, Never>?
 
-    private let pollInterval: TimeInterval = 3.0
+    /// 活跃任务需要更快的状态反馈；空闲时放慢轮询，降低后台唤醒。
+    private let activePollInterval: TimeInterval = 3.0
+    private let idlePollInterval: TimeInterval = 6.0
+    private var scheduledPollInterval: TimeInterval?
     private let activeStateSwitchPolls = 2
     private let doneDisplayDuration: TimeInterval = 8.0
     private let rotationInterval: TimeInterval = 3.5
@@ -788,21 +791,31 @@ final class AgentTaskManager: ObservableObject {
 
     private func startMonitoringIfNeeded() {
         guard timer == nil else { return }
-        let timer = Timer(timeInterval: pollInterval, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.pollNow()
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        schedulePollTimer(interval: idlePollInterval)
         Task { @MainActor [weak self] in
             self?.pollNow()
         }
     }
 
+    private func schedulePollTimer(interval: TimeInterval) {
+        if timer != nil, scheduledPollInterval == interval { return }
+        timer?.invalidate()
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.pollNow()
+            }
+        }
+        // 允许系统合并唤醒，进一步减少空闲时的电量与 CPU 开销。
+        timer.tolerance = interval * 0.15
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        scheduledPollInterval = interval
+    }
+
     private func stopMonitoring(clearSnapshots: Bool) {
         timer?.invalidate()
         timer = nil
+        scheduledPollInterval = nil
         rotationTask?.cancel()
         rotationTask = nil
         rotationKinds = []
@@ -819,6 +832,7 @@ final class AgentTaskManager: ObservableObject {
             lastActiveTaskItems.removeAll()
             rotationIndex = 0
         }
+        AgentLiveMetricsStore.shared.clear()
     }
 
     private func pollNow() {
@@ -843,9 +857,16 @@ final class AgentTaskManager: ObservableObject {
         let resultsByKind = Dictionary(uniqueKeysWithValues: results.map { ($0.kind, $0) })
         var snapshots: [AgentTaskSnapshot] = []
         snapshots.reserveCapacity(AgentKind.allCases.count)
+        var liveMetrics: [AgentKind: AgentRuntimeMetrics] = [:]
+        liveMetrics.reserveCapacity(AgentKind.allCases.count)
 
         for kind in AgentKind.allCases {
             guard let result = resultsByKind[kind] else { continue }
+            liveMetrics[kind] = AgentRuntimeMetrics(
+                processCount: result.processCount,
+                cpuUsage: result.cpuUsage,
+                lastActivity: result.latestActivity
+            )
             let previousState = lastStates[kind] ?? .idle
             let activityAge = result.latestActivity.map { max(now.timeIntervalSince($0), 0) } ?? .infinity
             let hasActiveTasks = !result.tasks.isEmpty
@@ -945,8 +966,7 @@ final class AgentTaskManager: ObservableObject {
                             agentName: item.agentName,
                             title: item.title,
                             state: itemState,
-                            startedAt: startedAt,
-                            lastActivity: item.lastActivity ?? result.latestActivity
+                            startedAt: startedAt
                         )
                     )
                 }
@@ -968,9 +988,6 @@ final class AgentTaskManager: ObservableObject {
                     name: result.name,
                     state: state,
                     title: snapshotTitle,
-                    processCount: result.processCount,
-                    cpuUsage: result.cpuUsage,
-                    lastActivity: result.latestActivity,
                     activeSince: activeSince[kind],
                     tasks: taskItems
                 )
@@ -980,6 +997,7 @@ final class AgentTaskManager: ObservableObject {
         // 清理已经消失的任务开始时间，避免长期运行时字典不断膨胀。
         let liveTaskIDs = Set(snapshots.flatMap { $0.tasks.map(\.id) })
         taskFirstSeen = taskFirstSeen.filter { liveTaskIDs.contains($0.key) }
+        AgentLiveMetricsStore.shared.update(liveMetrics)
 
         if agents != snapshots {
             agents = snapshots
@@ -989,6 +1007,9 @@ final class AgentTaskManager: ObservableObject {
             activeAgents = visible
         }
         updateFeaturedAgent(from: visible, now: now)
+        schedulePollTimer(
+            interval: snapshots.contains { $0.state.isActive } ? activePollInterval : idlePollInterval
+        )
     }
 
     private func updateFeaturedAgent(from visible: [AgentTaskSnapshot], now: Date) {
@@ -1008,7 +1029,9 @@ final class AgentTaskManager: ObservableObject {
             if lhs.kind.priority != rhs.kind.priority {
                 return lhs.kind.priority < rhs.kind.priority
             }
-            return (lhs.lastActivity ?? .distantPast) > (rhs.lastActivity ?? .distantPast)
+            let lhsActivity = AgentLiveMetricsStore.shared.lastActivity(for: lhs.kind) ?? .distantPast
+            let rhsActivity = AgentLiveMetricsStore.shared.lastActivity(for: rhs.kind) ?? .distantPast
+            return lhsActivity > rhsActivity
         }
 
         // 有多个 Agent 同时运行时无视优先级设置始终轮播；只有完成态才遵循用户选择。

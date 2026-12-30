@@ -67,10 +67,23 @@ final class AgentSessionMonitor {
         var lastAccess: Date
     }
 
+    private struct SQLiteFileSignature: Equatable {
+        let mainSize: UInt64
+        let mainModified: TimeInterval
+        let walSize: UInt64
+        let walModified: TimeInterval
+    }
+
+    private struct SQLiteQueryCacheEntry {
+        let signature: SQLiteFileSignature
+        let rows: [[String?]]
+    }
+
     private let fileManager = FileManager.default
     private let refreshInterval: TimeInterval = 10
     // Codex/OpenCode 只查 SQLite 且增量读取；任务往往只有几秒，10 秒缓存容易直接漏掉。
-    private let fastSessionRefreshInterval: TimeInterval = 2.5
+    private let activeFastSessionRefreshInterval: TimeInterval = 2.5
+    private let idleFastSessionRefreshInterval: TimeInterval = 4.5
     private let activeWindow: TimeInterval = 60
     /// 已开始的 Codex 任务在长时间思考（rollout 暂未追加）时保持活跃；进程退出或 task_complete 仍会立即结束。
     private let codexStartedStaleWindow: TimeInterval = 600
@@ -81,6 +94,7 @@ final class AgentSessionMonitor {
     private var lastPresenceSignature: [AgentKind: String] = [:]
     private var codexRolloutCache: [String: CodexRolloutCacheEntry] = [:]
     private var fileTitleCache: [String: FileTitleCacheEntry] = [:]
+    private var sqliteQueryCache: [String: SQLiteQueryCacheEntry] = [:]
 
     private static let codexEventPatterns: [(started: Bool, data: Data)] = [
         (true, Data("\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\"".utf8)),
@@ -119,7 +133,10 @@ final class AgentSessionMonitor {
         let interval: TimeInterval
         switch kind {
         case .codex, .opencode:
-            interval = fastSessionRefreshInterval
+            let hasActiveSession = !(metadataCache[kind]?.tasks.isEmpty ?? true)
+            interval = hasActiveSession
+                ? activeFastSessionRefreshInterval
+                : idleFastSessionRefreshInterval
         case .claude, .other:
             interval = refreshInterval
         }
@@ -934,6 +951,11 @@ final class AgentSessionMonitor {
         columnCount: Int32
     ) -> [[String?]]? {
         guard fileManager.fileExists(atPath: databaseURL.path) else { return nil }
+        let cacheKey = "\(databaseURL.path)|\(sql)"
+        let signature = Self.sqliteFileSignature(for: databaseURL)
+        if let cached = sqliteQueryCache[cacheKey], cached.signature == signature {
+            return cached.rows
+        }
         var database: OpaquePointer?
         guard sqlite3_open_v2(
             databaseURL.path,
@@ -968,7 +990,33 @@ final class AgentSessionMonitor {
             }
             rows.append(row)
         }
+
+        // SQLite 主文件或 WAL 未变化时直接复用查询结果，跳过重复的打开与解析。
+        if sqliteQueryCache.count >= 16 {
+            sqliteQueryCache.removeAll(keepingCapacity: true)
+        }
+        sqliteQueryCache[cacheKey] = SQLiteQueryCacheEntry(signature: signature, rows: rows)
         return rows
+    }
+
+    private static func sqliteFileSignature(for databaseURL: URL) -> SQLiteFileSignature {
+        func fileInfo(_ url: URL) -> (size: UInt64, modified: TimeInterval) {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else {
+                return (0, 0)
+            }
+            let size = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
+            let modified = (attributes[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0
+            return (size, modified)
+        }
+
+        let main = fileInfo(databaseURL)
+        let wal = fileInfo(URL(fileURLWithPath: databaseURL.path + "-wal"))
+        return SQLiteFileSignature(
+            mainSize: main.size,
+            mainModified: main.modified,
+            walSize: wal.size,
+            walModified: wal.modified
+        )
     }
 
     private static func dateFromTimestamp(_ value: Double) -> Date {

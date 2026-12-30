@@ -11,7 +11,6 @@ import Defaults
 import EventKit
 import KeyboardShortcuts
 import LaunchAtLogin
-import LottieUI
 import SwiftUI
 import SwiftUIIntrospect
 import UniformTypeIdentifiers

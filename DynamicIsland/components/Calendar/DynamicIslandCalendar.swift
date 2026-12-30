@@ -1188,42 +1188,55 @@ private struct CalendarWeatherScene: View {
     let snapshot: LockScreenWeatherSnapshot
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isFloating = false
 
     var body: some View {
         let visual = CalendarWeatherVisual(symbolName: snapshot.symbolName)
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion)) { timeline in
-            let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
-            ZStack {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [visual.glow.opacity(0.34), visual.glow.opacity(0.10), .clear],
-                            center: .center,
-                            startRadius: 4,
-                            endRadius: 74
-                        )
+        ZStack {
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [visual.glow.opacity(0.34), visual.glow.opacity(0.10), .clear],
+                        center: .center,
+                        startRadius: 4,
+                        endRadius: 74
                     )
-                    .frame(width: 152, height: 152)
-                    .scaleEffect(1 + CGFloat(sin(time * 1.3) * 0.04))
+                )
+                .frame(width: 152, height: 152)
+                .scaleEffect(isFloating ? 1.04 : 0.96)
 
-                Ellipse()
-                    .fill(Color.black.opacity(0.42))
-                    .frame(width: 78, height: 13)
-                    .blur(radius: 5)
-                    .offset(y: 48)
+            Ellipse()
+                .fill(Color.black.opacity(0.42))
+                .frame(width: 78, height: 13)
+                .blur(radius: 5)
+                .offset(y: 48)
 
-                Canvas { context, size in
-                    drawWeatherParticles(&context, size: size, time: time, visual: visual)
+            // 仅粒子画布按 12fps 更新，图标漂浮和光晕交给 Core Animation，
+            // 避免原先 24fps 驱动整个天气子树重排。
+            Group {
+                if reduceMotion {
+                    Canvas { context, size in
+                        drawWeatherParticles(&context, size: size, time: 0, visual: visual)
+                    }
+                } else {
+                    TimelineView(.periodic(from: .now, by: 1.0 / 12.0)) { timeline in
+                        let time = timeline.date.timeIntervalSinceReferenceDate
+                        Canvas { context, size in
+                            drawWeatherParticles(&context, size: size, time: time, visual: visual)
+                        }
+                    }
                 }
-
-                Image(systemName: snapshot.symbolName)
-                    .font(.system(size: 62, weight: .medium))
-                    .symbolRenderingMode(.multicolor)
-                    .shadow(color: visual.glow.opacity(0.38), radius: 14)
-                    .offset(y: -3 + CGFloat(sin(time * 1.5) * 2.5))
             }
-            .frame(width: 164, height: 138)
+
+            Image(systemName: snapshot.symbolName)
+                .font(.system(size: 62, weight: .medium))
+                .symbolRenderingMode(.multicolor)
+                .shadow(color: visual.glow.opacity(0.38), radius: 14)
+                .offset(y: isFloating ? -5.5 : -0.5)
         }
+        .frame(width: 164, height: 138)
+        .onAppear(perform: syncFloatingAnimation)
+        .onChange(of: reduceMotion) { _, _ in syncFloatingAnimation() }
         .overlay(alignment: .bottomTrailing) {
             Image(systemName: "calendar.badge.checkmark")
                 .font(.system(size: 12.5, weight: .semibold))
@@ -1234,6 +1247,19 @@ private struct CalendarWeatherScene: View {
                 .offset(x: -12, y: -6)
         }
         .accessibilityHidden(true)
+    }
+
+    private func syncFloatingAnimation() {
+        if reduceMotion {
+            withAnimation(.easeOut(duration: 0.15)) {
+                isFloating = false
+            }
+            return
+        }
+        isFloating = false
+        withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) {
+            isFloating = true
+        }
     }
 
     private func drawWeatherParticles(

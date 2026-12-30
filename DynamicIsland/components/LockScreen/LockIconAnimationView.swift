@@ -17,7 +17,6 @@
  */
 
 import SwiftUI
-import Lottie
 import Defaults
 
 @MainActor
@@ -95,10 +94,7 @@ struct LockIconProgressView: View {
     }
 
     var body: some View {
-        // The system lock symbol rather than the bundled Lottie: the drawn one is
-        // noticeably lighter in the stroke and reads as a different icon next to
-        // everything else macOS puts on the lock screen. `.replace` gives the
-        // open-to-closed change the shackle movement the animation was there for.
+        // 使用系统锁图标，通过符号替换动画表达开锁/上锁状态变化。
         Group {
             if iconStyle.showsLock {
                 Image(systemName: isLocked ? "lock.fill" : "lock.open.fill")
@@ -116,77 +112,36 @@ struct LockIconProgressView: View {
 struct LockScreenFingerprintProgressView: View {
     var iconColor: Color = .white
 
-    private static let animation = LottieAnimation.named("FingerprintScan")
-    /// FingerprintScan.json is authored on an 800×600 canvas; this crops its
-    /// empty outer area so the central fingerprint fills the indicator frame.
-    private static let fingerprintCanvasCropScale: CGFloat = 2.65
-    private static let successColor = ColorValueProvider(
-        LottieColor(r: 0.18, g: 0.92, b: 0.34, a: 1)
-    )
-
     @ObservedObject private var lockScreenManager = LockScreenManager.shared
     @Default(.lockScreenLiveActivityIconStyle) private var iconStyle
+    @State private var isPulsing = false
 
     var body: some View {
         Group {
             if iconStyle.showsFingerprint {
-                ZStack {
-                    Image(systemName: "touchid")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(iconColor)
-                        .opacity(lockScreenManager.isFingerprintAnimating ? 0 : 1)
-
-                    if lockScreenManager.isFingerprintAnimating, let animation = Self.animation {
-                        LottieView(animation: animation)
-                            .playing(
-                                .fromProgress(
-                                    0,
-                                    toProgress: 0.70,
-                                    loopMode: .playOnce
-                                )
-                            )
-                            .animationSpeed(5)
-                            .valueProvider(
-                                Self.successColor,
-                                for: "**.Stroke 1.Color"
-                            )
-                            .configuration(.init(renderingEngine: .mainThread))
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .scaleEffect(Self.fingerprintCanvasCropScale)
-                            .id(lockScreenManager.fingerprintAnimationGeneration)
+                Image(systemName: "touchid")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(lockScreenManager.isFingerprintAnimating ? Color.green : iconColor)
+                    .scaleEffect(lockScreenManager.isFingerprintAnimating ? (isPulsing ? 1.16 : 0.92) : 1)
+                    .opacity(lockScreenManager.isFingerprintAnimating ? (isPulsing ? 1 : 0.55) : 1)
+                    .onAppear { syncPulse(lockScreenManager.isFingerprintAnimating) }
+                    .onChange(of: lockScreenManager.isFingerprintAnimating) { _, isAnimating in
+                        syncPulse(isAnimating)
                     }
-                }
                     .accessibilityLabel(lockScreenManager.isFingerprintAnimating ? "Unlocking" : "Fingerprint unlock")
             }
         }
     }
-}
 
-struct LockIconLottieView: View {
-    var progress: CGFloat
-
-    private static let animation: LottieAnimation? = {
-        if let animation = LottieAnimation.named("Lock") {
-            return animation
+    private func syncPulse(_ isAnimating: Bool) {
+        if isAnimating {
+            isPulsing = false
+            withAnimation(.easeInOut(duration: 0.56).repeatForever(autoreverses: true)) {
+                isPulsing = true
+            }
         } else {
-            Logger.log("⚠️ [LockIconLottieView] Missing Lock.json animation – falling back to SF Symbols", category: .warning)
-            return nil
-        }
-    }()
-
-    static var isAvailable: Bool {
-        animation != nil
-    }
-
-    var body: some View {
-        Group {
-            if let animation = Self.animation {
-                LottieView(animation: animation)
-                    .currentProgress(progress)
-                    .configuration(.init(renderingEngine: .mainThread))
-            } else {
-                Color.clear
+            withAnimation(.easeOut(duration: 0.18)) {
+                isPulsing = false
             }
         }
     }

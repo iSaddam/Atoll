@@ -831,10 +831,13 @@ final class CodexPetFrameCache {
 
     private let cache = NSCache<NSString, ImageBox>()
     private let trimCache = NSCache<NSString, NSValue>()
+    private let trimmedFrameCache = NSCache<NSString, ImageBox>()
 
     private init() {
         cache.countLimit = 3
         cache.totalCostLimit = 24 * 1024 * 1024
+        trimmedFrameCache.countLimit = 96
+        trimmedFrameCache.totalCostLimit = 8 * 1024 * 1024
     }
 
     func sheetImage(for asset: CodexPetAsset) -> CGImage? {
@@ -870,6 +873,10 @@ final class CodexPetFrameCache {
     /// 返回裁掉整行动画透明边距后的帧；同一动作共用裁切框，避免逐帧抖动。
     func trimmedFrame(for asset: CodexPetAsset, state: AgentPetState, index: Int) -> CGImage? {
         guard let sheet = sheetImage(for: asset) else { return nil }
+        let frameKey = "\(asset.spritesheetURL.path)#trim#\(state.rawValue)#\(index)#\(sheet.width)x\(sheet.height)" as NSString
+        if let cached = trimmedFrameCache.object(forKey: frameKey) {
+            return cached.image
+        }
         let key = "\(asset.spritesheetURL.path)#\(state.rawValue)#\(sheet.width)x\(sheet.height)" as NSString
         let unitRect: CGRect
         if let cached = trimCache.object(forKey: key) {
@@ -887,8 +894,17 @@ final class CodexPetFrameCache {
             width: max(1, unitRect.width * raw.width),
             height: max(1, unitRect.height * raw.height)
         ).integral.intersection(raw)
-        guard !cropRect.isNull, !cropRect.isEmpty else { return sheet.cropping(to: raw) }
-        return sheet.cropping(to: cropRect)
+        let cropped = (!cropRect.isNull && !cropRect.isEmpty)
+            ? sheet.cropping(to: cropRect)
+            : sheet.cropping(to: raw)
+        if let cropped {
+            trimmedFrameCache.setObject(
+                ImageBox(cropped),
+                forKey: frameKey,
+                cost: cropped.width * cropped.height * 4
+            )
+        }
+        return cropped
     }
 
     private static func frameRect(
@@ -970,11 +986,13 @@ final class CodexPetFrameCache {
     func invalidate(url: URL) {
         cache.removeObject(forKey: url.path as NSString)
         trimCache.removeAllObjects()
+        trimmedFrameCache.removeAllObjects()
     }
 
     func invalidateAll() {
         cache.removeAllObjects()
         trimCache.removeAllObjects()
+        trimmedFrameCache.removeAllObjects()
     }
 }
 

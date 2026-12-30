@@ -80,10 +80,10 @@ struct MinimalisticMusicPlayerView: View {
                         // trailing-aligned, so its center sits 21pt from the right edge.
                         // We use the same 42pt block for the visualizer so the candles
                         // are perfectly centred above the "-00:00" text.
-                        let vizBlockWidth: CGFloat = useMusicVisualizer ? 42 : 0
-                        let visualizerBarWidth: CGFloat = useMusicVisualizer ? 24 : 0
+                        let vizBlockWidth: CGFloat = 42
+                        let visualizerBarWidth: CGFloat = 24
                         // Leave an extra 8pt gap between the title text and the visualizer.
-                        let textWidth = max(0, headerGeo.size.width - albumArtWidth - spacing - (useMusicVisualizer ? (vizBlockWidth + spacing) : 0))
+                        let textWidth = max(0, headerGeo.size.width - albumArtWidth - spacing - (vizBlockWidth + spacing))
                         HStack(alignment: .center, spacing: spacing) {
                             MinimalisticAlbumArtView(vm: vm, albumArtNamespace: albumArtNamespace)
                                 .frame(width: albumArtWidth, height: albumArtWidth)
@@ -109,15 +109,13 @@ struct MinimalisticMusicPlayerView: View {
                             }
                             .frame(width: textWidth, alignment: .leading)
 
-                            if useMusicVisualizer {
-                                // 48-pt block matches the trailing time-label width so the
-                                // candle centre lines up with the centre of "-00:00".
-                                ZStack {
-                                    visualizer
-                                        .frame(width: visualizerBarWidth)
-                                }
-                                .frame(width: vizBlockWidth)
+                            // 48-pt block matches the trailing time-label width so the
+                            // candle centre lines up with the centre of "-00:00".
+                            ZStack {
+                                visualizer
+                                    .frame(width: visualizerBarWidth)
                             }
+                            .frame(width: vizBlockWidth)
                         }
                     }
                     .frame(height: 50)
@@ -346,7 +344,7 @@ struct MinimalisticMusicPlayerView: View {
         GeometryReader { geo in
             let totalWidth = geo.size.width
             let albumArtSize = Self.notchHuggingAlbumArtSize
-            let visualizerWidth: CGFloat = useMusicVisualizer ? 24 : 0
+            let visualizerWidth: CGFloat = 24
             // How far to pull the album art and waveform up alongside the notch.
             let notchHeight = vm.effectiveClosedNotchHeight
             let pullUp = max(notchHeight - 4, 20)
@@ -362,24 +360,22 @@ struct MinimalisticMusicPlayerView: View {
                 .frame(width: totalWidth)
 
                 // ── Right: Waveform ──
-                if useMusicVisualizer {
-                    HStack {
-                        Spacer()
-                        visualizer
-                            .frame(width: visualizerWidth)
-                        Spacer()
-                            .frame(width: 12)
-                    }
-                    .offset(y: -pullUp + (albumArtSize - 16) / 2)
-                    .frame(width: totalWidth)
+                HStack {
+                    Spacer()
+                    visualizer
+                        .frame(width: visualizerWidth)
+                    Spacer()
+                        .frame(width: 12)
                 }
+                .offset(y: -pullUp + (albumArtSize - 16) / 2)
+                .frame(width: totalWidth)
 
                 // ── Center: Title + Artist (below the notch) ──
                 VStack(alignment: .leading, spacing: 1) {
                     if !musicManager.songTitle.isEmpty {
                         // In the U-shaped layout the visualizer sits in a 48-pt wide zone
                         // (matching the time text) and has a 12-pt right spacer inside it.
-                        let textAreaWidth = max(0, totalWidth - albumArtSize - 10 - (useMusicVisualizer ? (visualizerWidth + 12 + 10) : 0))
+                        let textAreaWidth = max(0, totalWidth - albumArtSize - 10 - (visualizerWidth + 12 + 10))
                         MusicTitleMarqueeView(
                             text: musicManager.songTitle,
                             isExplicit: musicManager.isCurrentTrackExplicit,
@@ -414,7 +410,7 @@ struct MinimalisticMusicPlayerView: View {
         GeometryReader { geo in
             let totalWidth = geo.size.width
             let albumArtSize = Self.notchHuggingAlbumArtSize
-            let visualizerWidth: CGFloat = useMusicVisualizer ? 24 : 0
+            let visualizerWidth: CGFloat = 24
             
             ZStack(alignment: .top) {
                 // ── Left: Album art ──
@@ -426,23 +422,21 @@ struct MinimalisticMusicPlayerView: View {
                 .frame(width: totalWidth)
 
                 // ── Right: Waveform ──
-                if useMusicVisualizer {
-                    HStack {
-                        Spacer()
-                        visualizer
-                            .frame(width: visualizerWidth)
-                        Spacer()
-                            .frame(width: 12)
-                    }
-                    .offset(y: (albumArtSize - 16) / 2)
-                    .frame(width: totalWidth)
+                HStack {
+                    Spacer()
+                    visualizer
+                        .frame(width: visualizerWidth)
+                    Spacer()
+                        .frame(width: 12)
                 }
+                .offset(y: (albumArtSize - 16) / 2)
+                .frame(width: totalWidth)
 
                 // ── Center: Title + Artist (below the notch) ──
                 VStack(alignment: .leading, spacing: 1) {
                     if !musicManager.songTitle.isEmpty {
                         // Reserve space for the artwork and visualizer beside the title.
-                        let textAreaWidth = max(0, totalWidth - albumArtSize - 10 - (useMusicVisualizer ? (visualizerWidth + 12 + 10) : 0))
+                        let textAreaWidth = max(0, totalWidth - albumArtSize - 10 - (visualizerWidth + 12 + 10))
                         MusicTitleMarqueeView(
                             text: musicManager.songTitle,
                             isExplicit: musicManager.isCurrentTrackExplicit,
@@ -774,8 +768,6 @@ private struct MinimalisticReminderDetailsView: View {
     }
 }
     // MARK: - Visualizer
-    
-    @Default(.useMusicVisualizer) var useMusicVisualizer
     
     private var visualizer: some View {
         let width = CGFloat(Defaults[.visualizerBarCount]) * 4

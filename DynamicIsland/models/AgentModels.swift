@@ -276,6 +276,25 @@ enum AgentTaskState: String, CaseIterable, Equatable {
     }
 }
 
+/// 完成态打钩动画；全部用原生 SwiftUI 实现，避免额外资源和依赖。
+enum AgentCompletionAnimation: String, CaseIterable, Codable, Identifiable, Defaults.Serializable {
+    case flash
+    case bounce
+    case draw
+    case sparkle
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .flash: return String(localized: "Flash")
+        case .bounce: return String(localized: "Bounce")
+        case .draw: return String(localized: "Draw")
+        case .sparkle: return String(localized: "Sparkle")
+        }
+    }
+}
+
 /// Codex 精灵图使用的宠物动作状态。
 enum AgentPetState: String, CaseIterable, Codable, Hashable {
     case idle
@@ -290,9 +309,6 @@ struct AgentTaskSnapshot: Identifiable, Equatable {
     var name: String
     var state: AgentTaskState
     var title: String?
-    var processCount: Int
-    var cpuUsage: Double
-    var lastActivity: Date?
     var activeSince: Date?
     var tasks: [AgentTaskItem] = []
 
@@ -332,7 +348,6 @@ struct AgentTaskItem: Identifiable, Equatable {
     var title: String
     var state: AgentTaskState
     var startedAt: Date?
-    var lastActivity: Date?
 
     var displayTitle: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -342,6 +357,40 @@ struct AgentTaskItem: Identifiable, Equatable {
     func elapsed(at date: Date = Date()) -> TimeInterval {
         guard let startedAt else { return 0 }
         return max(0, date.timeIntervalSince(startedAt))
+    }
+}
+
+/// 高频变化的运行指标与结构快照分离，避免 CPU/进程数刷新触发整棵刘海视图重建。
+struct AgentRuntimeMetrics: Equatable {
+    var processCount: Int = 0
+    var cpuUsage: Double = 0
+    var lastActivity: Date?
+}
+
+@MainActor
+final class AgentLiveMetricsStore: ObservableObject {
+    static let shared = AgentLiveMetricsStore()
+
+    @Published private(set) var metricsByKind: [AgentKind: AgentRuntimeMetrics] = [:]
+
+    private init() {}
+
+    func update(_ next: [AgentKind: AgentRuntimeMetrics]) {
+        guard next != metricsByKind else { return }
+        metricsByKind = next
+    }
+
+    func metrics(for kind: AgentKind) -> AgentRuntimeMetrics {
+        metricsByKind[kind] ?? AgentRuntimeMetrics()
+    }
+
+    func lastActivity(for kind: AgentKind) -> Date? {
+        metricsByKind[kind]?.lastActivity
+    }
+
+    func clear() {
+        guard !metricsByKind.isEmpty else { return }
+        metricsByKind = [:]
     }
 }
 

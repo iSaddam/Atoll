@@ -208,13 +208,13 @@ final class PetRemoteImageCache {
     private let session: URLSession
 
     private init() {
-        cache.countLimit = 80
-        cache.totalCostLimit = 24 * 1024 * 1024
+        cache.countLimit = 40
+        cache.totalCostLimit = 8 * 1024 * 1024
 
         let configuration = URLSessionConfiguration.default
         configuration.urlCache = URLCache(
-            memoryCapacity: 16 * 1024 * 1024,
-            diskCapacity: 48 * 1024 * 1024,
+            memoryCapacity: 6 * 1024 * 1024,
+            diskCapacity: 24 * 1024 * 1024,
             diskPath: "AtollRemotePetPreviews"
         )
         configuration.requestCachePolicy = .returnCacheDataElseLoad
@@ -248,6 +248,11 @@ final class PetRemoteImageCache {
         } catch {
             return nil
         }
+    }
+
+    /// 关闭设置页时释放预览图内存缓存，磁盘缓存仍保留用于下次快速打开。
+    func clearMemoryCache() {
+        cache.removeAllObjects()
     }
 
     private static func downsampledImage(data: Data, maxPixelSize: Int) -> CGImage? {

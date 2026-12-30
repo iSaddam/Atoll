@@ -31,10 +31,13 @@ struct AgentSettings: View {
     @Default(.agentClosedNotchPetScale) private var closedNotchPetScale
     @Default(.agentClosedNotchTextSize) private var closedNotchTextSize
     @Default(.agentHoverPanelScale) private var hoverPanelScale
+    @Default(.agentCompletionCheckScale) private var completionCheckScale
+    @Default(.agentCompletionAnimation) private var completionAnimation
     @Default(.removedAgentKinds) private var removedAgentKinds
     @Default(.addedAgentKinds) private var addedAgentKinds
 
     @ObservedObject private var manager = AgentTaskManager.shared
+    @ObservedObject private var liveMetrics = AgentLiveMetricsStore.shared
     @ObservedObject private var petStore = AgentPetStore.shared
     @Environment(\.openURL) private var openURL
 
@@ -121,7 +124,26 @@ struct AgentSettings: View {
                 Slider(value: $hoverPanelScale, in: 0.8...1.4, step: 0.05)
             }
 
-            Text("Sizes are limited so the pet stays inside the notch and the status and task text remain readable.")
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Completion check size")
+                    Spacer(minLength: 8)
+                    Text(verbatim: "\(Int((completionCheckScale * 100).rounded()))%")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Slider(value: $completionCheckScale, in: 0.4...1.0, step: 0.05)
+            }
+
+            Picker("Completion animation", selection: $completionAnimation) {
+                ForEach(AgentCompletionAnimation.allCases) { animation in
+                    Text(animation.title).tag(animation)
+                }
+            }
+
+            AgentCompletionAnimationPreview(kind: selectedAgent)
+
+            Text("Sizes are limited so the pet, completion check, status and task text stay inside the notch and remain readable.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -839,8 +861,9 @@ struct AgentSettings: View {
         guard enableMonitoring else { return String(localized: "Monitoring is off") }
         guard isAgentEnabled else { return String(localized: "Monitoring disabled") }
         if let snapshot = manager.snapshot(for: kind), snapshot.state != .idle {
-            let processText = snapshot.processCount > 0
-                ? " · \(snapshot.processCount) \(String(localized: "processes"))"
+            let processCount = liveMetrics.metrics(for: kind).processCount
+            let processText = processCount > 0
+                ? " · \(processCount) \(String(localized: "processes"))"
                 : ""
             return snapshot.state.title + processText
         }

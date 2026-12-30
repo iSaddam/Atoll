@@ -206,10 +206,7 @@ struct ContentView: View {
 
     @Namespace var albumArtNamespace
 
-    @Default(.useMusicVisualizer) var useMusicVisualizer
-    @Default(.selectedVisualizer) private var selectedVisualizer
     @Default(.musicControlWindowEnabled) var musicControlWindowEnabled
-    @Default(.showNotHumanFace) var showNotHumanFace
     @Default(.useModernCloseAnimation) var useModernCloseAnimation
     @Default(.notchAnimationSpeed) private var notchAnimationSpeed
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1216,8 +1213,6 @@ struct ContentView: View {
                           DoNotDisturbLiveActivity()
                     } else if (!isCurrentScreenExpansionVisible || currentScreenExpansionType == .privacy) && vm.notchState == .closed && privacyManager.hasAnyIndicator && (Defaults[.enableCameraDetection] || Defaults[.enableMicrophoneDetection]) && !vm.hideOnClosed {
                         PrivacyLiveActivity()
-                      } else if !isCurrentScreenExpansionVisible && vm.notchState == .closed && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace] && !vm.hideOnClosed  {
-                          DynamicIslandFaceAnimation().animation(.interactiveSpring, value: musicManager.isPlayerIdle)
                       } else if vm.notchState == .open {
                           DynamicIslandHeader()
                               .frame(height: (Defaults[.enableMinimalisticUI] && isDynamicIslandMode) ? nil : max(24, vm.effectiveClosedNotchHeight))
@@ -1360,23 +1355,6 @@ struct ContentView: View {
         formatter.timeStyle = .short
         return formatter
     }()
-
-    @ViewBuilder
-    func DynamicIslandFaceAnimation() -> some View {
-        let sideSize = max(0, vm.effectiveClosedNotchHeight - 12)
-        HStack {
-            HStack {
-                Rectangle()
-                    .fill(.clear)
-                    .frame(width: sideSize, height: sideSize)
-                Rectangle()
-                    .fill(.black)
-                    .frame(width: vm.closedNotchSize.width - 20)
-                IdleAnimationView()
-                    .frame(width: sideSize, height: sideSize)
-            }
-        }.frame(height: vm.effectiveClosedNotchHeight + (isHovering ? 8 : 0), alignment: .center)
-    }
 
     @ViewBuilder
     private func MusicLiveActivity(secondary preResolvedSecondary: MusicSecondaryLiveActivity? = nil) -> some View {
@@ -1652,73 +1630,59 @@ struct ContentView: View {
             if showLabel {
                 MusicCapsLockLabelView(color: capsLockTintMode.color)
             } else {
-                spectrumView(forceSpectrum: true)
+                spectrumView()
             }
         case .focus:
-            spectrumView(forceSpectrum: true)
+            spectrumView()
         case .recording:
-            spectrumView(forceSpectrum: true, trailingInset: 6)
+            spectrumView(trailingInset: 6)
         case .none:
             spectrumView(
-                forceSpectrum: false,
                 enableClosedPlayPauseOverlay: shouldShowClosedMusicWaveformPlayPauseOverlay(for: secondary)
             )
         }
     }
 
     @ViewBuilder
-    private func SpectrumVisualizer(
-        useMusicVisualizer: Bool,
-        forceSpectrum: Bool
-    ) -> some View {
+    private func SpectrumVisualizer() -> some View {
         let width = CGFloat(Defaults[.visualizerBarCount]) * 4
-        if useMusicVisualizer || forceSpectrum {
-            Rectangle()
-                .fill((Defaults[.coloredSpectrogram] ? Color(nsColor: musicManager.avgColor) : Color.gray).spectrogramGradient())
-                .frame(width: 50, alignment: .center)
-                .matchedGeometryEffect(id: "spectrum", in: albumArtNamespace)
-                .mask {
-                    AudioVisualizerView(isPlaying: $musicManager.isPlaying)
-                        .frame(width: width, height: 12)
-                }
-        }
+        Rectangle()
+            .fill((Defaults[.coloredSpectrogram] ? Color(nsColor: musicManager.avgColor) : Color.gray).spectrogramGradient())
+            .frame(width: 50, alignment: .center)
+            .matchedGeometryEffect(id: "spectrum", in: albumArtNamespace)
+            .mask {
+                AudioVisualizerView(isPlaying: $musicManager.isPlaying)
+                    .frame(width: width, height: 12)
+            }
     }
 
     @ViewBuilder
     private func spectrumView(
-        forceSpectrum: Bool,
         trailingInset: CGFloat = 0,
         enableClosedPlayPauseOverlay: Bool = false
     ) -> some View {
-        // Without a custom animation to show, keep the spectrum rather than an empty slot.
-        let showsSpectrum = useMusicVisualizer || selectedVisualizer == nil
-        if showsSpectrum || forceSpectrum {
-            SpectrumVisualizer(useMusicVisualizer: showsSpectrum, forceSpectrum: forceSpectrum)
-                .blur(radius: (enableClosedPlayPauseOverlay && isHoveringClosedMusicWaveformControl) ? 2.4 : 0)
-                .overlay {
-                    if enableClosedPlayPauseOverlay {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.black.opacity(isHoveringClosedMusicWaveformControl ? 0.24 : 0.02))
+        SpectrumVisualizer()
+            .blur(radius: (enableClosedPlayPauseOverlay && isHoveringClosedMusicWaveformControl) ? 2.4 : 0)
+            .overlay {
+                if enableClosedPlayPauseOverlay {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(Color.black.opacity(isHoveringClosedMusicWaveformControl ? 0.24 : 0.02))
 
-                            Image(systemName: musicManager.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.white.opacity(isHoveringClosedMusicWaveformControl ? 0.98 : 0.0))
-                                .contentTransition(.symbolEffect(.replace))
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .allowsHitTesting(false)
+                        Image(systemName: musicManager.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white.opacity(isHoveringClosedMusicWaveformControl ? 0.98 : 0.0))
+                            .contentTransition(.symbolEffect(.replace))
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .allowsHitTesting(false)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.trailing, trailingInset)
-                .animation(.smooth(duration: 0.16), value: isHoveringClosedMusicWaveformControl)
-                .animation(.smooth(duration: 0.2), value: musicManager.isPlaying)
-        } else {
-            LottieAnimationView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.trailing, trailingInset)
+            .animation(.smooth(duration: 0.16), value: isHoveringClosedMusicWaveformControl)
+            .animation(.smooth(duration: 0.2), value: musicManager.isPlaying)
     }
 
     private func reminderIconName(for reminder: ReminderLiveActivityManager.ReminderEntry, now: Date) -> String {

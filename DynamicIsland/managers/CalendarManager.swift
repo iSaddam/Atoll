@@ -234,8 +234,10 @@ class CalendarManager: ObservableObject {
         // Each notch open re-selects today; republishing an unchanged day or
         // event list re-rendered the calendar mid-animation for nothing.
         let day = Calendar.gregorianCurrent.startOfDay(for: date)
-        if currentWeekStartDate != day { currentWeekStartDate = day }
-        await updateEvents(force: true)
+        let dayChanged = currentWeekStartDate != day
+        if dayChanged { currentWeekStartDate = day }
+        // 只有切换日期才强制刷新；重复打开当天时沿用 updateEvents 的刷新节流窗口。
+        await updateEvents(force: dayChanged)
         // Lock screen events do not depend on the selected day, so switching
         // days only refreshes them when they are due anyway (#513).
         await updateLockScreenEvents(force: false)

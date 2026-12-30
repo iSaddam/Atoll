@@ -1,5 +1,5 @@
 {
-  "originHash" : "6fbfa8cda0c383746edd66361426fdc2bd266fc082867294374a1818f02798f3",
+  "originHash" : "fe11c3781c7bb389bee89dbd0c75baa0d770b20036d6bc972b6718a2d0eed141",
   "pins" : [
     {
       "identity" : "defaults",
@@ -29,24 +29,6 @@
       }
     },
     {
-      "identity" : "lottie-spm",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/airbnb/lottie-spm.git",
-      "state" : {
-        "branch" : "main",
-        "revision" : "04f2fd18cc9404a0a0917265a449002674f24ec9"
-      }
-    },
-    {
-      "identity" : "lottieui",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/jasudev/LottieUI.git",
-      "state" : {
-        "branch" : "main",
-        "revision" : "0cd5b54a1c8467b19c01f56395aec179087b62e2"
-      }
-    },
-    {
       "identity" : "skylightwindow",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Lakr233/SkyLightWindow",
@@ -62,6 +44,15 @@
       "state" : {
         "revision" : "0ca3004e98712ea2b39dd881d28448630cce1c99",
         "version" : "2.7.0"
+      }
+    },
+    {
+      "identity" : "swift-syntax",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-syntax",
+      "state" : {
+        "revision" : "f99ae8aa18f0cf0d53481901f88a0991dc3bd4a2",
+        "version" : "601.0.1"
       }
     },
     {

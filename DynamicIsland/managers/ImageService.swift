@@ -40,8 +40,8 @@ public final class ImageService: ImageServiceProtocol {
         let artworkCachePath = cacheDir.appendingPathComponent("artwork_cache").path
         
         // 封面图可重新下载，压低内存缓存上限以减少常驻占用。
-        let cache = URLCache(memoryCapacity: 20 * 1024 * 1024, // 20MB
-                             diskCapacity: 100 * 1024 * 1024, // 100MB
+        let cache = URLCache(memoryCapacity: 8 * 1024 * 1024, // 8MB
+                             diskCapacity: 64 * 1024 * 1024, // 64MB
                              diskPath: artworkCachePath)
         config.urlCache = cache
         config.timeoutIntervalForRequest = 15

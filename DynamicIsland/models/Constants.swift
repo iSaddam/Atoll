@@ -22,7 +22,6 @@
 
 import SwiftUI
 import Defaults
-import Lottie
 import Foundation
 
 private let availableDirectories = FileManager
@@ -50,29 +49,6 @@ let audioTapTargetBundleIDs: [String] = [
     "com.coppertino.Vox",
 ]
 
-struct CustomVisualizer: Codable, Hashable, Equatable, Defaults.Serializable {
-    let UUID: UUID
-    var name: String
-    var url: URL
-    var speed: CGFloat = 1.0
-
-    /// Accepts a web or file URL, or a local path such as one pasted from Finder.
-    static func animationURL(from input: String) -> URL? {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if trimmed.hasPrefix("/") || trimmed.hasPrefix("~") {
-            return URL(fileURLWithPath: (trimmed as NSString).expandingTildeInPath)
-        }
-        guard let url = URL(string: trimmed),
-              let scheme = url.scheme?.lowercased(),
-              ["http", "https", "file"].contains(scheme) else {
-            return nil
-        }
-        if scheme != "file", url.host?.isEmpty ?? true { return nil }
-        return url
-    }
-}
-
 struct CustomAppIcon: Codable, Hashable, Equatable, Defaults.Serializable, Identifiable {
     let id: UUID
     var name: String
@@ -96,75 +72,6 @@ struct CustomAppIcon: Codable, Hashable, Equatable, Defaults.Serializable, Ident
 
     var fileURL: URL {
         Self.iconDirectory.appendingPathComponent(fileName)
-    }
-}
-
-// MARK: - Custom Idle Animation Models
-struct CustomIdleAnimation: Codable, Hashable, Equatable, Defaults.Serializable, Identifiable {
-    let id: UUID
-    var name: String
-    var source: AnimationSource
-    var speed: CGFloat = 1.0
-    var isBuiltIn: Bool = false  // Track if it's bundled vs user-added
-    
-    init(id: UUID = UUID(), name: String, source: AnimationSource, speed: CGFloat = 1.0, isBuiltIn: Bool = false) {
-        self.id = id
-        self.name = name
-        self.source = source
-        self.speed = speed
-        self.isBuiltIn = isBuiltIn
-    }
-    
-    /// Get the effective transform config (override or default)
-    func getTransformConfig() -> AnimationTransformConfig {
-        let override = Defaults[.animationTransformOverrides][id.uuidString]
-        if let override = override {
-            Logger.log("📋 [CustomIdleAnimation] Found override for '\(name)': \(override)", category: .debug)
-        } else {
-            Logger.log("📋 [CustomIdleAnimation] No override for '\(name)', using default", category: .debug)
-        }
-        return override ?? .default
-    }
-}
-
-struct AnimationTransformConfig: Codable, Hashable, Equatable, Defaults.Serializable {
-    var scale: CGFloat = 1.0
-    var offsetX: CGFloat = 0
-    var offsetY: CGFloat = 0
-    var cropWidth: CGFloat = 30
-    var cropHeight: CGFloat = 20
-    var rotation: CGFloat = 0
-    var opacity: CGFloat = 1.0
-    var paddingBottom: CGFloat = 0  // Allow adjustment to fill notch from bottom
-    var expandWithAnimation: Bool = false  // Whether notch should expand horizontally with animation
-    var loopMode: AnimationLoopMode = .loop  // Loop mode for animation
-    
-    static let `default` = AnimationTransformConfig()
-}
-
-enum AnimationLoopMode: String, Codable, CaseIterable {
-    case loop = "Loop"
-    case playOnce = "Play Once"
-    case autoReverse = "Auto Reverse"
-    
-    var lottieLoopMode: LottieLoopMode {
-        switch self {
-        case .loop: return .loop
-        case .playOnce: return .playOnce
-        case .autoReverse: return .autoReverse
-        }
-    }
-}
-
-enum AnimationSource: Codable, Hashable, Equatable {
-    case lottieFile(URL)        // Local file (in app support or bundle)
-    case lottieURL(URL)         // Remote URL
-    
-    var displayType: String {
-        switch self {
-        case .lottieFile: return "Local"
-        case .lottieURL: return "Remote"
-        }
     }
 }
 
@@ -870,10 +777,6 @@ extension Defaults.Keys {
     static let enableShadow = Key<Bool>("enableShadow", default: true)
     static let cornerRadiusScaling = Key<Bool>("cornerRadiusScaling", default: true)
     static let useModernCloseAnimation = Key<Bool>("useModernCloseAnimation", default: true)
-    static let showNotHumanFace = Key<Bool>("showNotHumanFace", default: false)
-    static let customIdleAnimations = Key<[CustomIdleAnimation]>("customIdleAnimations", default: [])
-    static let selectedIdleAnimation = Key<CustomIdleAnimation?>("selectedIdleAnimation", default: nil)
-    static let animationTransformOverrides = Key<[String: AnimationTransformConfig]>("animationTransformOverrides", default: [:])
     static let tileShowLabels = Key<Bool>("tileShowLabels", default: false)
     /// 首页是否显示活动监视器；与 `showCalendar` 可同时开启。
     static let showActivityMonitor = Key<Bool>("showActivityMonitor", default: false)
@@ -925,6 +828,13 @@ extension Defaults.Keys {
     static let agentClosedNotchTextSize = Key<Double>("agentClosedNotchTextSize", default: 10.0)
     /// 悬浮任务框整体缩放比例，范围 0.8–1.4。
     static let agentHoverPanelScale = Key<Double>("agentHoverPanelScale", default: 1.0)
+    /// 完成态打钩相对收起态安全高度的比例，范围 0.4–1.0。
+    static let agentCompletionCheckScale = Key<Double>("agentCompletionCheckScale", default: 0.72)
+    /// 完成态打钩动画样式。
+    static let agentCompletionAnimation = Key<AgentCompletionAnimation>(
+        "agentCompletionAnimation",
+        default: .flash
+    )
     /// 用户在本地 Agent 列表中手动删除的 Agent（仍可通过添加菜单恢复）。
     static let removedAgentKinds = Key<[String]>("removedAgentKinds", default: [])
     /// 用户手动添加到本地 Agent 列表的 Agent（即使本机未检测到安装也保留入口）。
@@ -942,12 +852,9 @@ extension Defaults.Keys {
         default: SliderColorEnum.white
     )
     static let playerColorTinting = Key<Bool>("playerColorTinting", default: true)
-    static let useMusicVisualizer = Key<Bool>("useMusicVisualizer", default: true)
     static let visualizerBarCount = Key<Int>("visualizerBarCount", default: 4)
     static let enableWaveformScrubber = Key<Bool>("enableWaveformScrubber", default: true)
     static let colorExtractionMode = Key<ColorExtractionMode>("colorExtractionMode", default: .vibrant)
-    static let customVisualizers = Key<[CustomVisualizer]>("customVisualizers", default: [])
-    static let selectedVisualizer = Key<CustomVisualizer?>("selectedVisualizer", default: nil)
     static let customAppIcons = Key<[CustomAppIcon]>("customAppIcons", default: [])
     static let selectedAppIconID = Key<String?>("selectedAppIconID", default: nil)
     

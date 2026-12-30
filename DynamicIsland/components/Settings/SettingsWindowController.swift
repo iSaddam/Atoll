@@ -152,6 +152,7 @@ class SettingsWindowController: NSWindowController {
         guard hasContent, let window else { return }
         window.contentView = nil
         hasContent = false
+        PetRemoteImageCache.shared.clearMemoryCache()
     }
     
     deinit {

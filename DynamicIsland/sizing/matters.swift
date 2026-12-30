@@ -217,8 +217,10 @@ private let minimalisticBaseOpenNotchSize: CGSize = .init(width: 420, height: 18
 // 10pt top padding + 40pt lyrics content; keep in sync with MinimalisticMusicPlayerView.calculateDynamicHeight
 private let minimalisticLyricsExtraHeight: CGFloat = 50
 /// Height the month calendar needs to show every week row at a readable size.
-/// 首页独立组件、收起态任务浮层统一保留的底部视觉留白。
+/// 首页独立组件与打开态卡片统一保留的底部视觉留白。
 let homeContentBottomGap: CGFloat = 20
+/// 收起态悬浮任务框额外位于刘海形体外侧的留白；打开态组件已内置底部间距，不能重复套用 20pt。
+let closedNotchTaskListBottomGap: CGFloat = 10
 
 /// 6 rows at ~27pt plus the title row, weekday row and the notch's own chrome.
 let calendarFullMonthNotchHeight: CGFloat = 311

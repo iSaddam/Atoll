@@ -136,15 +136,6 @@ struct AboutSettings: View {
             }
             .padding(.vertical, 2)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Fingerprint Scan animation")
-                    .font(.body)
-                Text("The Fingerprint Scan animation is by Eddy Gann, used under the Lottie Simple License.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.vertical, 2)
         } header: {
             Text("Credits")
         } footer: {

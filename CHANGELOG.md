@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Agents:** Added local Agent task monitoring for Codex, OpenCode, Claude Code and other CLI agents. A mini pet live activity appears in the closed notch while a task is active, and an Agent Activity Home widget shows task title, elapsed time, CPU usage and active state. Pets now follow Codex's selected avatar or packages installed from codex-pets.net; generated placeholder pets and Lottie presets were removed. Monitoring stays local and reads no conversation content.
 - **Agents:** The pet now shows an `xN` badge when an agent has multiple running sessions/tasks, and hovering the closed-notch pet opens an auto-scrolling task list instead of the full notch; clicking still opens the full notch. The Home agent card shows the same scrolling list in a popover when hovering its pet.
 - **Agents:** Settings → Agents now has closed-notch appearance controls for pet size, status text size and hover task panel size, with bounded ranges so content stays inside the notch and remains legible.
+- **Agents:** Completed agents now support a configurable checkmark size and four native completion animations (Flash, Bounce, Draw and Sparkle), with a replayable live preview in Settings → Agents.
 - **Agents:** The closed-notch appearance settings include a live preview of the pet, status text and hover task panel so size changes are visible immediately.
 - **Agents:** The local Agent list follows the Agents actually installed on this Mac, with manual Add Agent and remove controls plus a Rescan Installed Agents action.
 - **Activity Monitor:** Process popovers can end a selected process from the list after confirmation, while refusing PID 0/1 and Atoll itself.
@@ -42,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Agents:** The standalone Agent Activity card now uses per-agent grouped task boxes with brand marks, auto-scrolling task lists, and a configurable 1–5 rows-per-agent limit in Settings whose height adapts to the current task count. Codex card headers use the installed Codex app icon instead of a hand-drawn approximation, with a vector fallback when the app is unavailable.
 - **Agents:** Agent brand marks now use the installed desktop app icon for Codex, OpenCode and Claude when available, falling back to bundled vector marks for CLI-only installations.
 - **Agents:** The closed-notch task hover panel and the standalone Calendar, Activity Monitor and Agent Activity views now keep the same bottom gap from the notch edge instead of touching the bottom or leaving a large black band.
+- **Agents:** The closed-notch hover task panel now uses its own compact bottom gap instead of reusing the full open-widget padding, aligning its bottom edge with Calendar, Activity Monitor and Agent Activity.
+- **Performance:** Agent polling now backs off from 3s to 6s while idle, SQLite session queries reuse results until the database or WAL changes, and frequently changing CPU/process metrics no longer republish the structural Agent snapshots that rebuild the notch view tree.
+- **Performance:** The calendar weather scene now animates its icon and glow through Core Animation and updates only the particle canvas at 12fps; agent activity bars use Core Animation instead of per-row TimelineView updates.
+- **Performance:** Reduced Agent preview and artwork cache limits, added a bounded cache for trimmed pet frames, and clear preview memory caches when Settings closes.
 - **Localization:** More of Atoll shows up in French: status and error messages, menu titles and several labels that were always in English now go through the string catalog, with French text for them and for strings added since #935. (#976)
 - **Calendar:** The date picker offers the week and the month; the 3-day view is gone. Chinese dates no longer carry the "日" suffix, and Sunday is shown as "天".
 - **Media:** While a track is playing, the player no longer shows the music app's logo, and falls back to the built-in artwork placeholder when a track has no artwork of its own.
@@ -57,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Localization:** Removed about 980 unreferenced strings from `DynamicIsland/Localizable.xcstrings`, cutting the catalog by around 45%, and added Chinese and English text for the new media capability notes.
 
 ### Removed
+- **Build:** Dropped Intel `x86_64` support and enabled arm64-only Release builds with `-Osize`, dead-code stripping and deployment post-processing.
+- **Lottie:** Removed the custom Lottie visualizer and idle-animation editors, bundled Lottie JSON animations, the LottieUI dependency and its transitive packages; the lock-screen fingerprint indicator now uses a native SF Symbol pulse animation.
 - **Modules:** The Timer, Notes, Clipboard, Screen Assistant, Terminal, Shelf, Stats, About and third-party extension modules have been removed, along with their settings panes, runtime services and leftover local data.
 - **Modules:** The Color Picker and LLM Usage modules have been removed, along with their settings panes, runtime services, tests, documentation and leftover data.
 - **Modules:** Removed the unreachable standalone lock-screen reminder widget and its stale settings, along with ~40 files of unreferenced legacy stats/sensor helpers and dead views left behind by earlier module removals.
