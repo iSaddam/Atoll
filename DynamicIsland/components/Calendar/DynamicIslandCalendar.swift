@@ -735,7 +735,9 @@ struct StandaloneCalendarView: View {
     }
 
     private var maxTabContentHeight: CGFloat {
-        let available = resolvedNotchHeight - headerHeight - 36
+        // 月视图收紧底部画布并配合更小的内部预留，让网格尺寸不变、底边只保留统一留白。
+        let bottomChrome: CGFloat = mode == .month ? 28 : 36
+        let available = resolvedNotchHeight - headerHeight - bottomChrome
         return max(130, available)
     }
 
@@ -791,7 +793,9 @@ struct StandaloneCalendarView: View {
 
     private var leftPickerPane: some View {
         GeometryReader { geometry in
-            let pickerViewportHeight = max(96, geometry.size.height - 56)
+            // 月视图画布缩短后同步减少底部预留，保持原有网格可视高度。
+            let pickerBottomReserve: CGFloat = mode == .month ? 35 : 56
+            let pickerViewportHeight = max(96, geometry.size.height - pickerBottomReserve)
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center, spacing: 8) {

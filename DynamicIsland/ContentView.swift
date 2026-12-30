@@ -2153,6 +2153,7 @@ struct ContentView: View {
             guard isHovering, agentTaskManager.hasRunningTasks else { return 0 }
             return AgentPetLiveMetrics.taskListGap
                 + AgentPetLiveMetrics.taskListHeight
+                + AgentPetLiveMetrics.taskListBottomInset
                 + 4
         }()
         let height = max(closedHeight, recordingSize?.height ?? 0)

@@ -217,10 +217,13 @@ private let minimalisticBaseOpenNotchSize: CGSize = .init(width: 420, height: 18
 // 10pt top padding + 40pt lyrics content; keep in sync with MinimalisticMusicPlayerView.calculateDynamicHeight
 private let minimalisticLyricsExtraHeight: CGFloat = 50
 /// Height the month calendar needs to show every week row at a readable size.
+/// 首页独立组件、收起态任务浮层统一保留的底部视觉留白。
+let homeContentBottomGap: CGFloat = 20
+
 /// 6 rows at ~27pt plus the title row, weekday row and the notch's own chrome.
-let calendarFullMonthNotchHeight: CGFloat = 340
-/// 首页活动监视器的完整高度：2×2 指标卡片需要比默认 200pt 更高的画布。
-let activityMonitorNotchHeight: CGFloat = 248
+let calendarFullMonthNotchHeight: CGFloat = 311
+/// 首页活动监视器的完整高度：按两行指标卡片的实际高度加统一底部留白计算。
+let activityMonitorNotchHeight: CGFloat = 202 + homeContentBottomGap
 
 /// 智能体卡片任务列表可选显示行数范围。
 let agentCardRowRange = 1...5
@@ -246,8 +249,8 @@ func agentCardGroupBoxHeight(visibleRows: Int) -> CGFloat {
 /// 多 Agent 按两列分组排列；卡片高度取每行最高分组框之和，并在任务不足时收紧。
 func agentCardHeight(forGroups groups: [AgentCardTaskGroup], configuredRows: Int) -> CGFloat {
     let totalTasks = groups.reduce(0) { $0 + $1.tasks.count }
-    // 单任务时仅一个 80pt 智能体框；底部保留无边框的本地/进程/CPU 一行。
-    guard totalTasks > 1 else { return 80 + 8 + 20 + 24 }
+    // 单任务框 80pt + 卡片内边距 12pt；底部保留无边框的本地/进程/CPU 一行。
+    guard totalTasks > 1 else { return 92 + 8 + 20 + 24 }
 
     let boxes = groups.map {
         agentCardGroupBoxHeight(
@@ -275,7 +278,11 @@ func agentCardHeight(forGroups groups: [AgentCardTaskGroup], configuredRows: Int
 @MainActor
 var agentActivityNotchHeight: CGFloat {
     let groups = orderedAgentTaskGroups(from: AgentTaskManager.shared.activeAgents)
-    return max(200, agentCardHeight(forGroups: groups, configuredRows: Defaults[.agentCardVisibleRows]) + 66)
+    guard !groups.isEmpty else { return 200 }
+    // 卡片本身含 12pt 底部内边距，外层布局和标题区域固定占用 30pt；再补统一底部留白。
+    return agentCardHeight(forGroups: groups, configuredRows: Defaults[.agentCardVisibleRows])
+        + 30
+        + homeContentBottomGap
 }
 
 let notchShadowPaddingStandard: CGFloat = 18

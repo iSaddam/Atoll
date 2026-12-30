@@ -61,7 +61,8 @@ func notchTabContentSize(
             } else if standaloneActivityMonitorActive() {
                 size.height = max(size.height, activityMonitorNotchHeight)
             } else if standaloneAgentActivityActive() {
-                size.height = max(size.height, agentActivityNotchHeight)
+                // 智能体卡片高度会随任务数变化，可能低于默认 200pt；直接采用计算值以收紧底部空白。
+                size.height = agentActivityNotchHeight
             }
         }
     }

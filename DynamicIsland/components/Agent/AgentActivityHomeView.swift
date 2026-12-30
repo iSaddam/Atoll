@@ -101,7 +101,7 @@ struct AgentNetworkIcon: View {
     }
 }
 
-/// 各 Agent 的轻量矢量标识；随 Agent 强调色着色，无需额外图片资源。
+/// 各 Agent 的品牌标识；Codex 直接使用本机应用的官方图标，其余保持轻量矢量标识。
 struct AgentBrandLogo: View {
     let kind: AgentKind
     var size: CGFloat = 12
@@ -124,8 +124,22 @@ struct AgentBrandLogo: View {
         .accessibilityHidden(true)
     }
 
-    /// OpenAI/Codex 风格的交织花瓣结。
+    /// 优先读取已安装 Codex 应用自身的图标，保证与系统 Dock 中看到的品牌标识一致。
     private var codexMark: some View {
+        Group {
+            if let icon = AppIconAsNSImage(for: "com.openai.codex") {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+            } else {
+                codexFallbackMark
+            }
+        }
+    }
+
+    /// 未安装 Codex 桌面应用时的矢量兜底图标。
+    private var codexFallbackMark: some View {
         Canvas { context, canvasSize in
             let center = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
             let petalWidth = canvasSize.width * 0.42
@@ -218,6 +232,7 @@ enum AgentPetLiveMetrics {
     static let taskListRowSpacing: CGFloat = 2
     static let taskListPadding: CGFloat = 6
     static let taskListGap: CGFloat = 4
+    static let taskListBottomInset: CGFloat = homeContentBottomGap
 
     static var taskListHeight: CGFloat {
         CGFloat(taskListVisibleRows) * taskListRowHeight
@@ -778,7 +793,8 @@ private struct AgentCardTaskGroupBox: View {
             AgentCardGroupTaskList(tasks: group.tasks, visibleRows: visibleRows)
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
+        // minHeight 已包含 AgentCardBoxStyle 的上下 12pt 内边距，避免重复计算导致高度低估。
+        .frame(maxWidth: .infinity, minHeight: max(0, minHeight - 12), alignment: .topLeading)
         .modifier(AgentCardBoxStyle(accent: accent))
     }
 }
@@ -1043,6 +1059,7 @@ struct AgentPetLiveActivity: View {
                 }
             }
             .frame(width: metrics.panelWidth)
+            .padding(.bottom, showTaskPanel ? AgentPetLiveMetrics.taskListBottomInset : 0)
             .animation(.easeInOut(duration: 0.2), value: showTaskPanel)
         }
     }
