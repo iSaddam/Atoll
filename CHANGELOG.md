@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Agents:** Multiple running agents now rotate every 3.5 seconds regardless of the priority/rotate preference, with per-agent accent colors on pet borders, status dots and task-count badges. Session counting follows Magpie's approach: Codex reads `task_started`/`task_complete` rollout events, OpenCode reads busy/idle session state, and Claude Code/Gemini/DeepSeek Harness use session files written within the last minute.
 - **Agents:** Reduced monitoring overhead by refreshing task metadata every 10 seconds while keeping the 3-second process scan, skipping directory scans for absent agents, caching parsed session titles by file mtime/size, and tail-reading Codex rollout logs incrementally.
 - **Agents:** Redesigned the Agent Activity home card with a clearer identity/status row, two-line task title and compact metrics. Attachment-template titles such as `# Files mentioned by the user` now fall back to Codex's clean thread name or request text.
+- **Agents:** The standalone Agent Activity card now uses per-agent grouped task boxes with brand marks, auto-scrolling task lists, and a configurable 1–5 rows-per-agent limit in Settings whose height adapts to the current task count.
 - **Localization:** More of Atoll shows up in French: status and error messages, menu titles and several labels that were always in English now go through the string catalog, with French text for them and for strings added since #935. (#976)
 - **Calendar:** The date picker offers the week and the month; the 3-day view is gone. Chinese dates no longer carry the "日" suffix, and Sunday is shown as "天".
 - **Media:** While a track is playing, the player no longer shows the music app's logo, and falls back to the built-in artwork placeholder when a track has no artwork of its own.
@@ -52,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Media:** Removed the TIDAL and Cider music sources along with their controllers, settings sections, bundled logos and tests.
 
 ### Fixed
+- **Agents:** Completed pets no longer vanish after a moment. Sprite action rows are now measured on a downsampled grid so trailing transparent frames are no longer counted as animation frames.
+- **Agents:** Codex and OpenCode session metadata now refreshes on each 3-second poll instead of sharing the 10-second cache used by file-scanning agents, so short OpenCode tasks do not get skipped.
 - **Agents:** The closed-notch pet hover list now collapses without overshooting below the physical notch, the empty Agent Activity state uses the neural-network icon instead of a paw, and switching Home widgets fades in place so no blank strip flashes at the top of the notch.
 - **Lyrics:** Lyrics are found on NetEase Cloud Music again. Its search had started answering in an encrypted form, and searches that carried its cookie returned popular songs instead of the track, so every NetEase lookup came back empty. (#964)
 - **Media:** With the notch open, Apple Music track changes now show the new song and its lyrics instead of staying on the previous one until the notch is reopened. (#957)

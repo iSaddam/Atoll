@@ -69,6 +69,8 @@ final class AgentSessionMonitor {
 
     private let fileManager = FileManager.default
     private let refreshInterval: TimeInterval = 10
+    // Codex/OpenCode 只查 SQLite 且增量读取；任务往往只有几秒，10 秒缓存容易直接漏掉。
+    private let fastSessionRefreshInterval: TimeInterval = 2.5
     private let activeWindow: TimeInterval = 60
     private let codexStartedStaleWindow: TimeInterval = 180
     private let maxCodexScanBytes: UInt64 = 2_000_000
@@ -113,9 +115,16 @@ final class AgentSessionMonitor {
             return AgentMetadata()
         }
 
+        let interval: TimeInterval
+        switch kind {
+        case .codex, .opencode:
+            interval = fastSessionRefreshInterval
+        case .claude, .other:
+            interval = refreshInterval
+        }
         if !signatureChanged,
            let last = lastRefresh[kind],
-           now.timeIntervalSince(last) < refreshInterval,
+           now.timeIntervalSince(last) < interval,
            let cached = metadataCache[kind] {
             return cached
         }

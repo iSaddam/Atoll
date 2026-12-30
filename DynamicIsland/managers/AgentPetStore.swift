@@ -927,18 +927,24 @@ private enum CodexPetFrameAnalyzer {
     }
 
     private static func hasVisiblePixels(_ image: CGImage) -> Bool {
-        var pixel = [UInt8](repeating: 0, count: 4)
+        // 1×1 降采样只采样到角落透明像素，会把“完成/待机”等动作行误判为空；
+        // 用固定小网格覆盖整帧再检查透明度，才能准确算出每行动画的真实帧数。
+        let side = 24
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
         guard let context = CGContext(
-            data: &pixel,
-            width: 1,
-            height: 1,
+            data: &pixels,
+            width: side,
+            height: side,
             bitsPerComponent: 8,
-            bytesPerRow: 4,
+            bytesPerRow: side * 4,
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return true }
         context.interpolationQuality = .low
-        context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return pixel[3] > 4
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        for index in stride(from: 3, to: pixels.count, by: 4) where pixels[index] > 16 {
+            return true
+        }
+        return false
     }
 }

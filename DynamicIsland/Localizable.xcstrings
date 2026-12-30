@@ -321,6 +321,70 @@
         }
       }
     },
+    "rows" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rows"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "行"
+          }
+        }
+      }
+    },
+    "tasks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个任务"
+          }
+        }
+      }
+    },
+    "Agent card rows" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent card rows"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智能体卡片显示行数"
+          }
+        }
+      }
+    },
+    "Choose how many tasks to show per agent on the Agent card. The notch height follows this setting." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose how many tasks to show per agent on the Agent card. The notch height follows this setting."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择每个智能体在卡片中同时显示的任务行数，刘海高度会随行数自动调整。"
+          }
+        }
+      }
+    },
     "No active agent tasks" : {
       "localizations" : {
         "en" : {
@@ -333,6 +397,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暂无活动 Agent 任务"
+          }
+        }
+      }
+    },
+    "When Codex, OpenCode or Claude Code is working, its tasks appear here." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When Codex, OpenCode or Claude Code is working, its tasks appear here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当 Codex、OpenCode 或 Claude Code 正在工作时，任务会显示在这里。"
           }
         }
       }

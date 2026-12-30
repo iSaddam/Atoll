@@ -24,6 +24,7 @@ struct AgentSettings: View {
     @Default(.enableAgentTaskMonitor) private var enableMonitoring
     @Default(.showAgentPetInClosedNotch) private var showInClosedNotch
     @Default(.agentDisplayMode) private var displayMode
+    @Default(.agentCardVisibleRows) private var cardVisibleRows
     @Default(.disabledAgentKinds) private var disabledAgentKinds
     @Default(.agentPetAssignments) private var assignments
 
@@ -92,6 +93,25 @@ struct AgentSettings: View {
             }
             .disabled(!enableMonitoring)
             .settingsHighlight(id: highlightID("Multiple active agents"))
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Agent card rows")
+                    .font(.system(size: 12.5, weight: .medium))
+                Picker("Agent card rows", selection: $cardVisibleRows) {
+                    ForEach(agentCardRowRange, id: \.self) { count in
+                        Text(verbatim: "\(count) \(String(localized: "rows"))").tag(count)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+            }
+            .disabled(!enableMonitoring)
+            .settingsHighlight(id: highlightID("Agent card rows"))
+
+            Text("Choose how many tasks to show per agent on the Agent card. The notch height follows this setting.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             Text("Process activity and task titles are read locally on this Mac. Nothing is uploaded.")
                 .font(.caption)

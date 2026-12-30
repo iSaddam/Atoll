@@ -221,7 +221,63 @@ private let minimalisticLyricsExtraHeight: CGFloat = 50
 let calendarFullMonthNotchHeight: CGFloat = 340
 /// 首页活动监视器的完整高度：2×2 指标卡片需要比默认 200pt 更高的画布。
 let activityMonitorNotchHeight: CGFloat = 248
-let agentActivityNotchHeight: CGFloat = 224
+
+/// 智能体卡片任务列表可选显示行数范围。
+let agentCardRowRange = 1...5
+
+func normalizedAgentCardVisibleRows(_ rows: Int) -> Int {
+    min(max(rows, agentCardRowRange.lowerBound), agentCardRowRange.upperBound)
+}
+
+let agentCardGroupRowHeight: CGFloat = 30
+
+/// 每个 Agent 分组内最多显示的任务行数；实际任务少于设置值时按任务数收紧。
+func agentCardGroupVisibleRows(configured: Int, taskCount: Int) -> Int {
+    let maxRows = normalizedAgentCardVisibleRows(configured)
+    return max(1, min(maxRows, max(taskCount, 1)))
+}
+
+/// 单个 Agent 卡片高度：上下内边距 12 + 卡片头 20 + 间距 4 + 行内容 + 行距 4。
+func agentCardGroupBoxHeight(visibleRows: Int) -> CGFloat {
+    let rows = max(1, visibleRows)
+    return 12 + 20 + 4 + CGFloat(rows) * agentCardGroupRowHeight + CGFloat(rows - 1) * 4
+}
+
+/// 多 Agent 按两列分组排列；卡片高度取每行最高分组框之和，并在任务不足时收紧。
+func agentCardHeight(forGroups groups: [AgentCardTaskGroup], configuredRows: Int) -> CGFloat {
+    let totalTasks = groups.reduce(0) { $0 + $1.tasks.count }
+    // 单任务时仅一个 80pt 智能体框；底部保留无边框的本地/进程/CPU 一行。
+    guard totalTasks > 1 else { return 80 + 8 + 20 + 24 }
+
+    let boxes = groups.map {
+        agentCardGroupBoxHeight(
+            visibleRows: agentCardGroupVisibleRows(configured: configuredRows, taskCount: $0.tasks.count)
+        )
+    }
+    let bodyHeight: CGFloat
+    if boxes.count == 1 {
+        bodyHeight = boxes[0]
+    } else {
+        var total: CGFloat = 0
+        var index = 0
+        while index < boxes.count {
+            let next = index + 1 < boxes.count ? boxes[index + 1] : 0
+            total += max(boxes[index], next)
+            index += 2
+            if index < boxes.count { total += 6 }
+        }
+        bodyHeight = total
+    }
+    // 上下内边距 24 + 底部一行（间距 8 + 高度 20）。
+    return bodyHeight + 8 + 20 + 24
+}
+
+@MainActor
+var agentActivityNotchHeight: CGFloat {
+    let groups = orderedAgentTaskGroups(from: AgentTaskManager.shared.activeAgents)
+    return max(200, agentCardHeight(forGroups: groups, configuredRows: Defaults[.agentCardVisibleRows]) + 66)
+}
+
 let notchShadowPaddingStandard: CGFloat = 18
 let notchShadowPaddingMinimalistic: CGFloat = 12
 

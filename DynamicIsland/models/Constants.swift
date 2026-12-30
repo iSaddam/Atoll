@@ -862,6 +862,8 @@ extension Defaults.Keys {
     static let showAgentActivity = Key<Bool>("showAgentActivity", default: true)
     static let enableAgentTaskMonitor = Key<Bool>("enableAgentTaskMonitor", default: true)
     static let showAgentPetInClosedNotch = Key<Bool>("showAgentPetInClosedNotch", default: true)
+    /// 智能体卡片多任务列表同时显示的行数；高度随行数自适应。
+    static let agentCardVisibleRows = Key<Int>("agentCardVisibleRows", default: 2)
     static let disabledAgentKinds = Key<[String]>("disabledAgentKinds", default: [])
     static let agentDisplayMode = Key<AgentDisplayMode>("agentDisplayMode", default: .priority)
     static let agentPetAssignments = Key<[String: String]>("agentPetAssignments", default: [:])

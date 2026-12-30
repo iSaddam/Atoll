@@ -101,6 +101,116 @@ struct AgentNetworkIcon: View {
     }
 }
 
+/// 各 Agent 的轻量矢量标识；随 Agent 强调色着色，无需额外图片资源。
+struct AgentBrandLogo: View {
+    let kind: AgentKind
+    var size: CGFloat = 12
+    var color: Color = .white
+
+    var body: some View {
+        Group {
+            switch kind {
+            case .codex:
+                codexMark
+            case .opencode:
+                openCodeMark
+            case .claude:
+                claudeMark
+            case .other:
+                AgentNetworkIcon(size: size, color: color)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    /// OpenAI/Codex 风格的交织花瓣结。
+    private var codexMark: some View {
+        Canvas { context, canvasSize in
+            let center = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
+            let petalWidth = canvasSize.width * 0.42
+            let petalHeight = canvasSize.height * 0.24
+            let orbit = canvasSize.width * 0.22
+            let lineWidth = max(1, canvasSize.width * 0.085)
+            for index in 0..<6 {
+                let angle = CGFloat(index) * .pi / 3
+                let transform = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: angle)
+                let rect = CGRect(
+                    x: orbit - petalWidth / 2,
+                    y: -petalHeight / 2,
+                    width: petalWidth,
+                    height: petalHeight
+                )
+                let path = Path(roundedRect: rect, cornerRadius: petalHeight / 2)
+                    .applying(transform)
+                context.stroke(path, with: .color(color), lineWidth: lineWidth)
+            }
+        }
+    }
+
+    /// OpenCode 风格的圆角方框图标。
+    private var openCodeMark: some View {
+        Canvas { context, canvasSize in
+            let inset = canvasSize.width * 0.14
+            let outer = CGRect(
+                x: inset,
+                y: inset,
+                width: canvasSize.width - inset * 2,
+                height: canvasSize.height - inset * 2
+            )
+            context.stroke(
+                Path(roundedRect: outer, cornerRadius: canvasSize.width * 0.22),
+                with: .color(color),
+                lineWidth: max(1, canvasSize.width * 0.12)
+            )
+            let innerSide = canvasSize.width * 0.30
+            let inner = CGRect(
+                x: (canvasSize.width - innerSide) / 2,
+                y: (canvasSize.height - innerSide) / 2,
+                width: innerSide,
+                height: innerSide
+            )
+            context.fill(
+                Path(roundedRect: inner, cornerRadius: canvasSize.width * 0.05),
+                with: .color(color)
+            )
+        }
+    }
+
+    /// Claude Code 风格的放射星芒。
+    private var claudeMark: some View {
+        Canvas { context, canvasSize in
+            let center = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
+            let lineWidth = max(1, canvasSize.width * 0.11)
+            for index in 0..<8 {
+                let angle = CGFloat(index) * .pi / 4 + .pi / 8
+                let length = canvasSize.width * (index.isMultiple(of: 2) ? 0.42 : 0.33)
+                var path = Path()
+                path.move(to: center)
+                path.addLine(to: CGPoint(
+                    x: center.x + cos(angle) * length,
+                    y: center.y + sin(angle) * length
+                ))
+                context.stroke(
+                    path,
+                    with: .color(color),
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                )
+            }
+            let dot = canvasSize.width * 0.09
+            context.fill(
+                Path(ellipseIn: CGRect(
+                    x: center.x - dot,
+                    y: center.y - dot,
+                    width: dot * 2,
+                    height: dot * 2
+                )),
+                with: .color(color)
+            )
+        }
+    }
+}
+
 /// 收起态宠物悬浮列表的共用尺寸，ContentView 也用它扩大悬停命中区域。
 enum AgentPetLiveMetrics {
     static let taskListVisibleRows = 3
@@ -175,6 +285,48 @@ private func orderedRunningTaskItems(from agents: [AgentTaskSnapshot]) -> [Agent
         }
 }
 
+/// 独立智能体卡片里的单个 Agent 分组；不同 Agent 用各自强调色的独立框展示。
+struct AgentCardTaskGroup: Identifiable {
+    let kind: AgentKind
+    let name: String
+    let state: AgentTaskState
+    let activeSince: Date?
+    let processCount: Int
+    let cpuUsage: Double
+    let tasks: [AgentTaskItem]
+
+    var id: String { kind.rawValue }
+}
+
+func orderedAgentTaskGroups(from agents: [AgentTaskSnapshot]) -> [AgentCardTaskGroup] {
+    agents
+        .filter { $0.state.isActive }
+        .sorted { lhs, rhs in
+            let lhsOrder = taskStateOrder(lhs.state)
+            let rhsOrder = taskStateOrder(rhs.state)
+            if lhsOrder != rhsOrder { return lhsOrder < rhsOrder }
+            if lhs.kind.priority != rhs.kind.priority {
+                return lhs.kind.priority < rhs.kind.priority
+            }
+            return (lhs.lastActivity ?? .distantPast) > (rhs.lastActivity ?? .distantPast)
+        }
+        .compactMap { snapshot in
+            let tasks = snapshot.tasks
+                .filter { $0.state.isActive }
+                .sorted { ($0.startedAt ?? .distantPast) < ($1.startedAt ?? .distantPast) }
+            guard !tasks.isEmpty else { return nil }
+            return AgentCardTaskGroup(
+                kind: snapshot.kind,
+                name: snapshot.name,
+                state: snapshot.state,
+                activeSince: snapshot.activeSince,
+                processCount: snapshot.processCount,
+                cpuUsage: snapshot.cpuUsage,
+                tasks: tasks
+            )
+        }
+}
+
 /// 首页 Agent 活动组件；与播放器并排时使用紧凑版，独占首页时使用完整卡片。
 struct AgentActivityHomeView: View {
     let isCompact: Bool
@@ -186,7 +338,10 @@ struct AgentActivityHomeView: View {
             if isCompact {
                 CompactAgentActivityView(agent: manager.featuredAgent)
             } else {
-                StandaloneAgentActivityView(agent: manager.featuredAgent)
+                StandaloneAgentActivityView(
+                    agent: manager.featuredAgent,
+                    taskGroups: orderedAgentTaskGroups(from: manager.activeAgents)
+                )
             }
         }
     }
@@ -196,9 +351,8 @@ struct AgentActivityHomeView: View {
 
 private struct StandaloneAgentActivityView: View {
     let agent: AgentTaskSnapshot?
-    @State private var showTaskPopover = false
-    @State private var isStageHovered = false
-    @State private var isPopoverHovered = false
+    let taskGroups: [AgentCardTaskGroup]
+    @Default(.agentCardVisibleRows) private var visibleRows
 
     var body: some View {
         Group {
@@ -212,139 +366,60 @@ private struct StandaloneAgentActivityView: View {
     }
 
     private func standaloneContent(for agent: AgentTaskSnapshot) -> some View {
-        let tint = agent.state.tint
-        return HStack(alignment: .center, spacing: 14) {
-            AgentPetStageView(agent: agent)
-                .overlay(alignment: .bottomTrailing) {
-                    if agent.runningTaskCount >= 2 {
-                        AgentTaskCountBadge(
-                            count: agent.runningTaskCount,
-                            accent: agent.kind.accentColor
-                        )
-                        .offset(x: 5, y: -5)
-                    }
+        let configuredRows = normalizedAgentCardVisibleRows(visibleRows)
+        let totalTaskCount = taskGroups.reduce(0) { $0 + $1.tasks.count }
+        let showsTaskList = totalTaskCount > 1
+        let totalProcesses = showsTaskList
+            ? taskGroups.reduce(0) { $0 + $1.processCount }
+            : agent.processCount
+        let totalCPU = showsTaskList
+            ? taskGroups.reduce(0.0) { $0 + $1.cpuUsage }
+            : agent.cpuUsage
+        let viewHeight = agentCardHeight(forGroups: taskGroups, configuredRows: configuredRows)
+        return VStack(alignment: .leading, spacing: 0) {
+            if showsTaskList {
+                AgentCardTaskGroupGrid(
+                    groups: taskGroups,
+                    configuredRows: configuredRows
+                )
+            } else {
+                AgentSingleTaskBox(agent: agent)
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 7.5, weight: .semibold))
+                    Text("Local only")
+                        .font(.system(size: 9.5, weight: .medium))
                 }
-                .onHover { hovering in
-                    updatePopoverHover(hovering, fromPopover: false)
-                }
-                .popover(isPresented: $showTaskPopover, arrowEdge: .bottom) {
-                    AgentTaskPopoverView(isHovered: $isPopoverHovered)
-                }
-                .onChange(of: isPopoverHovered) { _, hovering in
-                    updatePopoverHover(hovering, fromPopover: true)
-                }
+                .foregroundStyle(.white.opacity(0.4))
 
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    AgentIdentityBadge(agent: agent)
-                    AgentStatusPill(state: agent.state, tint: tint)
-                    Spacer(minLength: 8)
-                    AgentElapsedPill(startedAt: agent.activeSince)
-                }
-                .frame(height: 22)
+                Spacer(minLength: 6)
 
-                Text(agent.displayTitle)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.96))
-                    .lineLimit(2)
-                    .lineSpacing(2)
-                    .minimumScaleFactor(0.82)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 7)
-
-                Spacer(minLength: 8)
-
-                HStack(spacing: 6) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 7.5, weight: .semibold))
-                        Text("Local only")
-                            .font(.system(size: 9.5, weight: .medium))
-                    }
-                    .foregroundStyle(.white.opacity(0.4))
-
-                    Spacer(minLength: 6)
-
-                    if agent.processCount > 0 {
-                        AgentMetricPill(
-                            icon: "gearshape.2.fill",
-                            text: "\(agent.processCount) \(String(localized: "processes"))"
-                        )
-                    }
+                if totalProcesses > 0 {
                     AgentMetricPill(
-                        icon: "cpu",
-                        text: "CPU \(AgentTaskFormat.cpu(agent.cpuUsage))"
+                        icon: "gearshape.2.fill",
+                        text: "\(totalProcesses) \(String(localized: "processes"))"
                     )
                 }
-                .frame(height: 20)
+                AgentMetricPill(
+                    icon: "cpu",
+                    text: "CPU \(AgentTaskFormat.cpu(totalCPU))"
+                )
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 104, alignment: .topLeading)
+            .frame(height: 20)
+            .padding(.top, 8)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, minHeight: 144, maxHeight: 158, alignment: .leading)
-        .background(cardBackground(tint: tint))
-    }
-
-    private func updatePopoverHover(_ hovering: Bool, fromPopover: Bool) {
-        if fromPopover {
-            isPopoverHovered = hovering
-        } else {
-            isStageHovered = hovering
-        }
-        if hovering {
-            showTaskPopover = true
-            return
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(220))
-            if !isStageHovered && !isPopoverHovered {
-                showTaskPopover = false
-            }
-        }
-    }
-
-    private func cardBackground(tint: Color) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.white.opacity(0.045))
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.055),
-                            Color.clear
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(
-                    RadialGradient(
-                        colors: [
-                            tint.opacity(0.12),
-                            Color.clear
-                        ],
-                        center: .leading,
-                        startRadius: 0,
-                        endRadius: 220
-                    )
-                )
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.13),
-                            Color.white.opacity(0.04)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.6
-                )
-        }
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: viewHeight,
+            alignment: .topLeading
+        )
     }
 
     private var emptyState: some View {
@@ -353,7 +428,7 @@ private struct StandaloneAgentActivityView: View {
             Text("No active agent tasks")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.72))
-            Text("When Codex, OpenCode or Claude Code is working, its pet appears here.")
+            Text("When Codex, OpenCode or Claude Code is working, its tasks appear here.")
                 .font(.system(size: 10))
                 .foregroundStyle(.white.opacity(0.42))
                 .multilineTextAlignment(.center)
@@ -363,83 +438,6 @@ private struct StandaloneAgentActivityView: View {
         .padding(.horizontal, 28)
     }
 
-}
-
-private struct AgentPetStageView: View {
-    let agent: AgentTaskSnapshot
-
-    var body: some View {
-        let tint = agent.state.tint
-        let accent = agent.kind.accentColor
-        ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            tint.opacity(0.16),
-                            tint.opacity(0.03),
-                            Color.white.opacity(0.02)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [tint.opacity(0.22), Color.clear],
-                        center: .center,
-                        startRadius: 0,
-                        endRadius: 38
-                    )
-                )
-                .frame(width: 76, height: 76)
-            AgentPetAvatarView(
-                kind: agent.kind,
-                state: agent.state.petState,
-                size: 76
-            )
-            .offset(y: -1)
-        }
-        .frame(width: 92, height: 104)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            accent.opacity(0.85),
-                            accent.opacity(0.28)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1.2
-                )
-        )
-        .shadow(color: accent.opacity(0.22), radius: 12, x: 0, y: 6)
-    }
-}
-
-private struct AgentIdentityBadge: View {
-    let agent: AgentTaskSnapshot
-
-    var body: some View {
-        HStack(spacing: 5) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(agent.state.tint.opacity(0.14))
-                Image(systemName: agent.kind.icon)
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(agent.state.tint)
-            }
-            .frame(width: 20, height: 20)
-
-            Text(verbatim: agent.name)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
-                .lineLimit(1)
-        }
-    }
 }
 
 private struct AgentStatusPill: View {
@@ -512,35 +510,6 @@ private struct AgentActivityGlyph: View {
                     .frame(width: 2.2, height: heights[phase][index])
             }
         }
-    }
-}
-
-private struct AgentElapsedPill: View {
-    let startedAt: Date?
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "clock")
-                .font(.system(size: 8.5, weight: .semibold))
-            if let startedAt {
-                TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                    Text(verbatim: AgentTaskFormat.elapsed(timeline.date.timeIntervalSince(startedAt)))
-                        .monospacedDigit()
-                }
-            } else {
-                Text(verbatim: "00:00")
-                    .monospacedDigit()
-            }
-        }
-        .font(.system(size: 10, weight: .medium, design: .rounded))
-        .foregroundStyle(.white.opacity(0.6))
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(Color.white.opacity(0.055)))
-        .overlay(
-            Capsule()
-                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
-        )
     }
 }
 
@@ -656,6 +625,234 @@ private struct AgentTaskCountBadge: View {
     }
 }
 
+private struct AgentCardBoxStyle: ViewModifier {
+    let accent: Color
+
+    func body(content: Content) -> some View {
+        content
+            .padding(6)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(accent.opacity(0.075))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(accent.opacity(0.34), lineWidth: 0.8)
+            )
+    }
+}
+
+/// 每个 Agent 卡片顶部的品牌 Logo、名称、状态、任务数和耗时。
+private struct AgentCardGroupHeader: View {
+    let kind: AgentKind
+    let name: String
+    let state: AgentTaskState
+    let taskCount: Int
+    let activeSince: Date?
+
+    var body: some View {
+        let accent = kind.accentColor
+        HStack(spacing: 5) {
+            AgentBrandLogo(kind: kind, size: 12, color: accent)
+            Text(verbatim: name)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(accent)
+                .lineLimit(1)
+            AgentStatusPill(state: state, tint: state.tint)
+            Text(verbatim: "\(max(taskCount, 1)) \(String(localized: "tasks"))")
+                .font(.system(size: 9, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.45))
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            HStack(spacing: 3) {
+                Image(systemName: "clock")
+                    .font(.system(size: 8.5, weight: .semibold))
+                if let activeSince {
+                    TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                        Text(verbatim: AgentTaskFormat.elapsed(
+                            timeline.date.timeIntervalSince(activeSince)
+                        ))
+                        .monospacedDigit()
+                    }
+                } else {
+                    Text(verbatim: "00:00").monospacedDigit()
+                }
+            }
+            .font(.system(size: 9, weight: .medium, design: .rounded))
+            .foregroundStyle(.white.opacity(0.5))
+            .lineLimit(1)
+        }
+        .frame(height: 20)
+    }
+}
+
+/// 整个卡片只有一个任务时，该 Agent 的独立框内直接展示大标题。
+private struct AgentSingleTaskBox: View {
+    let agent: AgentTaskSnapshot
+
+    var body: some View {
+        let accent = agent.kind.accentColor
+        VStack(alignment: .leading, spacing: 6) {
+            AgentCardGroupHeader(
+                kind: agent.kind,
+                name: agent.name,
+                state: agent.state,
+                taskCount: 1,
+                activeSince: agent.activeSince
+            )
+            Text(agent.displayTitle)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.96))
+                .lineLimit(2)
+                .lineSpacing(2)
+                .minimumScaleFactor(0.82)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
+        .modifier(AgentCardBoxStyle(accent: accent))
+    }
+}
+
+/// 智能体卡片的分组网格：每个 Agent 独立成框，最多两列排布。
+private struct AgentCardTaskGroupGrid: View {
+    let groups: [AgentCardTaskGroup]
+    let configuredRows: Int
+
+    private var rows: [[AgentCardTaskGroup]] {
+        stride(from: 0, to: groups.count, by: 2).map { start in
+            Array(groups[start..<min(start + 2, groups.count)])
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, pair in
+                let rowHeight = pair.map { group in
+                    agentCardGroupBoxHeight(
+                        visibleRows: agentCardGroupVisibleRows(
+                            configured: configuredRows,
+                            taskCount: group.tasks.count
+                        )
+                    )
+                }.max() ?? 0
+                HStack(alignment: .top, spacing: 6) {
+                    ForEach(pair) { group in
+                        AgentCardTaskGroupBox(
+                            group: group,
+                            configuredRows: configuredRows,
+                            minHeight: rowHeight
+                        )
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                    if groups.count > 1 && pair.count == 1 {
+                        Color.clear.frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct AgentCardTaskGroupBox: View {
+    let group: AgentCardTaskGroup
+    let configuredRows: Int
+    let minHeight: CGFloat
+
+    var body: some View {
+        let accent = group.kind.accentColor
+        let visibleRows = agentCardGroupVisibleRows(
+            configured: configuredRows,
+            taskCount: group.tasks.count
+        )
+        VStack(alignment: .leading, spacing: 4) {
+            AgentCardGroupHeader(
+                kind: group.kind,
+                name: group.name,
+                state: group.state,
+                taskCount: group.tasks.count,
+                activeSince: group.activeSince
+            )
+            AgentCardGroupTaskList(tasks: group.tasks, visibleRows: visibleRows)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
+        .modifier(AgentCardBoxStyle(accent: accent))
+    }
+}
+
+private struct AgentCardGroupTaskList: View {
+    let tasks: [AgentTaskItem]
+    let visibleRows: Int
+
+    var body: some View {
+        Group {
+            if tasks.count <= visibleRows {
+                rows(tasks)
+            } else {
+                TimelineView(.periodic(from: .now, by: 3.5)) { timeline in
+                    let tick = Int(timeline.date.timeIntervalSinceReferenceDate / 3.5)
+                    let start = tick % tasks.count
+                    let visible = (0..<visibleRows).map { offset in
+                        tasks[(start + offset) % tasks.count]
+                    }
+                    rows(visible)
+                        .animation(.easeInOut(duration: 0.32), value: start)
+                }
+            }
+        }
+    }
+
+    private func rows(_ items: [AgentTaskItem]) -> some View {
+        VStack(spacing: 4) {
+            ForEach(items) { task in
+                AgentCardGroupTaskRow(task: task)
+            }
+        }
+    }
+}
+
+private struct AgentCardGroupTaskRow: View {
+    let task: AgentTaskItem
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(verbatim: task.displayTitle)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.92))
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 4)
+
+            AgentActivityGlyph(state: task.state, tint: task.state.tint)
+                .scaleEffect(0.9)
+                .frame(width: 10, height: 10)
+
+            TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                Text(verbatim: AgentTaskFormat.elapsed(
+                    timeline.date.timeIntervalSince(task.startedAt ?? timeline.date)
+                ))
+                .font(.system(size: 8.5, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.48))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: agentCardGroupRowHeight)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.white.opacity(0.055))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(task.agentKind.accentColor.opacity(0.18), lineWidth: 0.5)
+        )
+    }
+}
+
 /// 悬浮任务列表：行数超过可见行时每 3.5 秒自动向前滚动一条。
 private struct AgentTaskScrollList: View {
     let tasks: [AgentTaskItem]
@@ -761,49 +958,6 @@ private struct AgentTaskListPanel: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.6)
         )
-    }
-}
-
-struct AgentTaskPopoverView: View {
-    @ObservedObject private var manager = AgentTaskManager.shared
-    @Binding var isHovered: Bool
-
-    var body: some View {
-        let tasks = orderedRunningTaskItems(from: manager.activeAgents)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(Color.white.opacity(0.65))
-                    .frame(width: 6, height: 6)
-                Text("Running")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.9))
-                Spacer(minLength: 8)
-                if tasks.count > 1 {
-                    Text(verbatim: "x\(tasks.count)")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.62))
-                }
-            }
-
-            if tasks.isEmpty {
-                Text("No active agent tasks")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.5))
-            } else {
-                AgentTaskScrollList(
-                    tasks: tasks,
-                    visibleRows: 4,
-                    rowHeight: 28,
-                    rowSpacing: 2
-                )
-            }
-        }
-        .padding(12)
-        .frame(width: 320)
-        .onHover { isHovered = $0 }
-        .preferredColorScheme(.dark)
     }
 }
 

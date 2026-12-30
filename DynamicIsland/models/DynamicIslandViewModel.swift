@@ -281,6 +281,7 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             Defaults.publisher(.showCalendar, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showActivityMonitor, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showAgentActivity, options: []).map { _ in () }.eraseToAnyPublisher(),
+            Defaults.publisher(.agentCardVisibleRows, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.selectedHomeWidget, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showCalendarBesideMusicPlayer, options: []).map { _ in () }.eraseToAnyPublisher(),
             Defaults.publisher(.showCalendarDatePicker, options: []).map { _ in () }.eraseToAnyPublisher(),
@@ -292,7 +293,8 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             MusicManager.shared.$isPlaying.map { _ in () }.eraseToAnyPublisher(),
             MusicManager.shared.$songTitle.map { _ in () }.eraseToAnyPublisher(),
             MusicManager.shared.$artistName.map { _ in () }.eraseToAnyPublisher(),
-            WebcamManager.shared.$cameraAvailable.map { _ in () }.eraseToAnyPublisher()
+            WebcamManager.shared.$cameraAvailable.map { _ in () }.eraseToAnyPublisher(),
+            AgentTaskManager.shared.$activeAgents.map { _ in () }.eraseToAnyPublisher()
         )
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
