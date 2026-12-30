@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Media:** Removed the TIDAL and Cider music sources along with their controllers, settings sections, bundled logos and tests.
 
 ### Fixed
+- **Agents:** The closed-notch pet hover list now collapses without overshooting below the physical notch, the empty Agent Activity state uses the neural-network icon instead of a paw, and switching Home widgets fades in place so no blank strip flashes at the top of the notch.
 - **Lyrics:** Lyrics are found on NetEase Cloud Music again. Its search had started answering in an encrypted form, and searches that carried its cookie returned popular songs instead of the track, so every NetEase lookup came back empty. (#964)
 - **Media:** With the notch open, Apple Music track changes now show the new song and its lyrics instead of staying on the previous one until the notch is reopened. (#957)
 - **Media:** Seeking or pressing back moves the progress bar and lyrics straight away, and a late report from the player no longer pulls them back to the old position. (#957)

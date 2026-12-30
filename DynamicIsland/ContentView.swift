@@ -640,7 +640,8 @@ struct ContentView: View {
 
     private var mainLayoutBase: some View {
         NotchLayout()
-            .frame(alignment: .top)
+            // 动画过冲时兜底：黑色表面绝不低于物理刘海高度，避免顶部或底部露出桌面空隙。
+            .frame(minHeight: vm.effectiveClosedNotchHeight, alignment: .top)
             // Connectivity HUD metrics already describe the complete surface.
             // Applying the regular closed-notch inset here makes that surface
             // wider than both the root view and its NSWindow, clipping both sides.
@@ -671,25 +672,38 @@ struct ContentView: View {
             .accessibilityIdentifier("AtollNotch")
     }
 
+    private var notchAnimationSpeedValue: Double {
+        notchAnimationSpeed.isFinite ? min(max(notchAnimationSpeed, 1), 2) : 1
+    }
+
+    /// 展开保留轻微回弹；收起必须临界阻尼，否则弹簧过冲会把刘海表面压到物理刘海高度以下露出空隙。
+    private var hoverExpandAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.15) : .bouncy.speed(1.2 * notchAnimationSpeedValue)
+    }
+
+    private var hoverCollapseAnimation: Animation {
+        reduceMotion
+            ? .easeOut(duration: 0.15)
+            : .spring(response: 0.3, dampingFraction: 1.0, blendDuration: 0).speed(notchAnimationSpeedValue)
+    }
+
     private var configuredMainLayout: some View {
-        let speed = notchAnimationSpeed.isFinite ? min(max(notchAnimationSpeed, 1), 2) : 1
+        let speed = notchAnimationSpeedValue
         return mainLayoutBase
             .conditionalModifier(!useModernCloseAnimation) { view in
-                let hoverAnimation = reduceMotion ? Animation.easeOut(duration: 0.15) : Animation.bouncy.speed(1.2 * speed)
                 let notchStateAnimation = reduceMotion ? Animation.easeOut(duration: 0.15) : Animation.spring(response: 0.42, dampingFraction: 1.0, blendDuration: 0).speed(speed)
                 return view
-                    .animation(hoverAnimation, value: isHovering)
+                    .animation(isHovering ? hoverExpandAnimation : hoverCollapseAnimation, value: isHovering)
                     .animation(notchStateAnimation, value: vm.notchState)
                     .animation(.smooth, value: gestureProgress)
                     .transition(.blurReplace.animation(reduceMotion ? .easeOut(duration: 0.15) : .interactiveSpring(dampingFraction: 1.2).speed(speed)))
             }
             .conditionalModifier(useModernCloseAnimation) { view in
-                let hoverAnimation = reduceMotion ? Animation.easeOut(duration: 0.15) : Animation.bouncy.speed(1.2 * speed)
                 let openAnimation = reduceMotion ? Animation.easeOut(duration: 0.15) : Animation.spring(response: 0.42, dampingFraction: 1.0, blendDuration: 0).speed(speed)
                 let closeAnimation = reduceMotion ? Animation.easeOut(duration: 0.15) : Animation.spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0).speed(speed)
                 let notchAnimation = vm.notchState == .open ? openAnimation : closeAnimation
                 return view
-                    .animation(hoverAnimation, value: isHovering)
+                    .animation(isHovering ? hoverExpandAnimation : hoverCollapseAnimation, value: isHovering)
                     .animation(notchAnimation, value: vm.notchState)
                     .animation(.smooth, value: gestureProgress)
             }
@@ -753,7 +767,7 @@ struct ContentView: View {
             .onChange(of: vm.notchState) { _, newState in
                 // Reset hover state when notch state changes
                 if newState == .closed && isHovering {
-                    withAnimation {
+                    withAnimation(hoverCollapseAnimation) {
                         isHovering = false
                     }
                 }
@@ -1985,7 +1999,7 @@ struct ContentView: View {
 
         if hovering {
             stopRetainedHoverExitWatchdog()
-            withAnimation(.bouncy.speed(1.2)) {
+            withAnimation(hoverExpandAnimation) {
                 isHovering = true
             }
 
@@ -2034,7 +2048,7 @@ struct ContentView: View {
     }
 
     private func finishHoverExit() {
-        withAnimation(.bouncy.speed(1.2)) {
+        withAnimation(hoverCollapseAnimation) {
             isHovering = false
         }
 

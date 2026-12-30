@@ -349,9 +349,7 @@ private struct StandaloneAgentActivityView: View {
 
     private var emptyState: some View {
         VStack(spacing: 6) {
-            Image(systemName: "pawprint.fill")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.32))
+            AgentNetworkIcon(size: 26, color: .white.opacity(0.32))
             Text("No active agent tasks")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.72))
@@ -619,9 +617,7 @@ private struct CompactAgentActivityView: View {
                 )
             } else {
                 HStack(spacing: 7) {
-                    Image(systemName: "pawprint.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.32))
+                    AgentNetworkIcon(size: 16, color: .white.opacity(0.32))
                     Text("No active agent tasks")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.white.opacity(0.5))

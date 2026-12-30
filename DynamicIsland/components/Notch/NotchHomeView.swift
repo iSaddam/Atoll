@@ -1035,24 +1035,28 @@ struct NotchHomeView: View {
     /// 根据首页内容设置渲染对应组件；新增首页功能时在这里补分支即可。
     @ViewBuilder
     private var homeContentWidget: some View {
-        switch activeHomeWidget {
-        case .calendar:
-            if shouldShowMusicPlayer {
-                CalendarView()
-            } else {
-                StandaloneCalendarView()
+        Group {
+            switch activeHomeWidget {
+            case .calendar:
+                if shouldShowMusicPlayer {
+                    CalendarView()
+                } else {
+                    StandaloneCalendarView()
+                }
+            case .activityMonitor:
+                if shouldShowMusicPlayer {
+                    CompactActivityMonitorView()
+                } else {
+                    ActivityMonitorHomeView()
+                }
+            case .agentActivity:
+                AgentActivityHomeView(isCompact: shouldShowMusicPlayer)
+            case nil:
+                EmptyView()
             }
-        case .activityMonitor:
-            if shouldShowMusicPlayer {
-                CompactActivityMonitorView()
-            } else {
-                ActivityMonitorHomeView()
-            }
-        case .agentActivity:
-            AgentActivityHomeView(isCompact: shouldShowMusicPlayer)
-        case nil:
-            EmptyView()
         }
+        // 切换首页组件时原地交叉淡入淡出，避免沿用 mainContent 的上移过渡从顶部滑入。
+        .transition(.opacity)
     }
 
     private var sideLyricsContent: some View {
